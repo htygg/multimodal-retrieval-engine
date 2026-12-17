@@ -47,7 +47,7 @@ cp .env.example .env
 uvicorn app.main:app --reload
 ```
 
-- Health: http://localhost:8000/health
+- Health: http://localhost:8000/api/v1/health
 - API docs: http://localhost:8000/docs
 
 By default, LanceDB data is stored under `./data/lancedb`.
