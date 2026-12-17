@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>多模态检索引擎 · 架构评审</title>
+<style>
+:root{--background:#fff;--foreground:#162e49;--secondary:#edf2f8;--secondary-foreground:#163651;--border:#d4dfea;--viz-series-1:#2366c8;--viz-series-2:#008677}
+body{margin:0 auto;padding:clamp(12px,4vw,42px);max-width:920px;font:15px/1.65 system-ui,sans-serif;color:var(--foreground)}
+.viz-controls{display:flex;flex-wrap:wrap;gap:6px}
+button{font:inherit;font-size:13px;cursor:pointer;padding:8px 12px;border:1px solid var(--border);border-radius:6px;background:var(--background);color:inherit}
+button[aria-pressed=true]{color:white;background:#173c63}
+a{color:#185db1}aside{border-top:1px solid var(--border);margin-top:12px;font-size:14px}h3{margin:16px 0 4px}p{margin:5px 0}
+</style>
+<body>
+<section id="mre-diagram" lang="zh-CN">
+<style>
+#mre-diagram{color:var(--foreground);line-height:1.55;overflow-wrap:anywhere}
+#mre-diagram .m-head{margin:0 0 14px;font-size:19px}
+#mre-diagram .m-flow{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 14px;text-align:center;margin:16px 0 10px}
+#mre-diagram .m-flow>*{--ink:var(--viz-series-1)}
+#mre-diagram .m-flow>:nth-child(even){--ink:var(--viz-series-2)}
+#mre-diagram .m-node{background:color-mix(in srgb,var(--ink) 8%,var(--background));border:1px solid color-mix(in srgb,var(--ink) 38%,var(--background));border-radius:9px;padding:10px 5px;display:grid;align-content:center}
+#mre-diagram .m-arrow{padding:4px 0;font-size:12px}
+#mre-diagram .m-arrow:before{content:'↓';color:var(--ink);font-size:16px;margin-right:5px}
+#mre-diagram .m-store{grid-column:1/-1;border:1px solid var(--border);padding:13px;border-radius:9px;background:var(--secondary);color:var(--secondary-foreground)}
+#mre-diagram small{display:block;font-size:12px;margin-top:3px}
+#mre-diagram .m-lane{font-size:13px;margin-bottom:7px;font-weight:500}
+#mre-diagram .m-lane:before{content:'';display:inline-block;background:var(--ink);width:9px;height:9px;border-radius:50%;margin-right:6px}
+#mre-diagram .m-foot{text-align:center;font-size:13px;padding:8px 0}
+</style>
+<h2 class="m-head">多模态检索引擎 · 数据流与服务边界</h2>
+<div class="viz-controls" role="group" aria-label="架构视图">
+<button class="btn" aria-pressed="true">仓库现状</button>
+<button class="btn" aria-pressed="false">自建服务草案</button>
+<button class="btn" aria-pressed="false">平台规划建议</button>
+</div>
+<div aria-live="polite">
+<div class="m-flow">
+<div class="m-lane">数据写入</div><div class="m-lane">在线查询</div>
+<div class="m-node"></div><div class="m-node"></div>
+<div class="m-arrow"></div><div class="m-arrow"></div>
+<div class="m-node"></div><div class="m-node"></div>
+<div class="m-arrow"></div><div class="m-arrow"></div>
+<div class="m-node"></div><div class="m-node"></div>
+<div class="m-arrow"></div><div class="m-arrow"></div>
+<div class="m-store"></div>
+</div>
+<div class="m-foot"></div>
+</div>
+<script>
+(()=>{
+const root=document.getElementById('mre-diagram');
+const views=[
+['调用方|生成素材向量','业务应用|生成查询向量','ID、向量、URI','向量、过滤条件、K','FastAPI|集合创建与记录写入','FastAPI|POST /api/v1/search','批量记录','检索请求','LanceDBStore|add_records','LanceDBStore|vector_search','追加记录','读取近邻','本地 LanceDB|向量 · 文本 · 元数据 · 对象引用','返回 ID、距离与记录 → 调用方回查原始素材'],
+['外部 Pipeline|媒体切片与向量编码','业务应用 / 控制台|预计算向量或图文输入','资产 ID 与模型版本','向量或外部模型编码','接入服务|校验维度、去重与更新','查询服务|鉴权、范围过滤与查询规划','数据版本','限定候选范围','索引管理|构建、验证与切换','召回与排序|向量、全文与融合去重','发布索引','读取已发布版本','自建检索服务 · LanceDB OSS|服务层负责写入协调、权限、审计、监控与恢复','返回资产 ID、URI 与片段时间 → 业务应用按权限访问对象存储'],
+['对象存储 S3 / OBS|保存原始媒体与版本','检索工作台 / 业务应用|关键词、样图或文本','媒体引用','查询与项目范围','Pipeline 与模型服务|ASR、视觉理解、向量编码','统一检索接口|检查权限与向量空间','标注与特征','查询计划','Iceberg + Parquet|正式标注 · 可选 Lance 特征集','在线检索适配层|验证过滤、全文与向量能力','发布版本化索引','检索已发布索引','ES PaaS · 优先验证|PG 记录源数据、模型与索引版本的映射','返回命中 → 按资产 ID 和时间范围回查原始媒体']
+];
+const buttons=[...root.querySelectorAll('button')];
+function render(i){
+if(!Number.isInteger(i)||!views[i])i=0;
+buttons.forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)));
+root.querySelectorAll('.m-node,.m-arrow,.m-store,.m-foot').forEach((el,j)=>{
+const [title,desc]=views[i][j].split('|');
+el.textContent=title;
+if(desc){const small=document.createElement('small');small.textContent=desc;el.append(small)}
+});
+}
+buttons.forEach((b,i)=>b.onclick=()=>{render(i);window.openai?.setWidgetState?.({modelContent:null,privateContent:{view:i}})?.catch(()=>{})});
+render(window.openai?.widgetState?.privateContent?.view);
+window.addEventListener('openai:set_globals',e=>{const state=e.detail?.globals?.widgetState;if(state)render(state.privateContent?.view)});
+})();
+</script>
+</section>
+<aside>
+<h3>选型评审 · 在线索引由谁维护？</h3>
+<p>现阶段沿用仓库的 LanceDB 验证向量检索。若自建在线服务，团队还需承担并发写入、索引切换与故障恢复。平台规划建议先验证已有 ES PaaS，离线 Lance 特征集可按需独立评估。</p>
+<p>用相同数据和模型对比两条路径，核对限定范围后的前五命中率、P95 延迟、更新可见时间与恢复成本。范围外命中必须为零。</p>
+<p>依据　<a href="https://chatgpt.com/space/page_78080ffb5ce88191acc7b9e01a1f0043">技术选型规划 §8.5–8.6</a> · <a href="ARCHITECTURE.md">仓库设计说明</a> · 方案编号待核对</p>
+</aside></body></html>
