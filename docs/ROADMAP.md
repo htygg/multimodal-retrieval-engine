@@ -1,38 +1,43 @@
-# Roadmap
+# 产品与技术建设路线图
 
-## Phase 0 — Repository foundation
-- [x] FastAPI application scaffold
-- [x] LanceDB storage adapter
-- [x] Basic collection, insert and vector-search endpoints
-- [x] Docker and pytest baseline
+## 阶段 0：仓库与工程基础
 
-## Phase 1 — Retrieval core
-- [ ] Stable collection and asset schemas with schema evolution
-- [ ] Metadata filter DSL (avoid exposing raw filter expressions to untrusted clients)
-- [ ] Full-text indexing and lexical retrieval
-- [ ] Hybrid retrieval and configurable rank fusion
-- [ ] Pagination, score normalization and explainable results
-- [ ] Idempotent writes, update/delete and bulk ingestion
+- [x] FastAPI 应用工程骨架
+- [x] LanceDB 存储适配层
+- [x] Collection 创建、数据写入和基础向量检索接口
+- [x] Docker 与 pytest 基础配置
 
-## Phase 2 — Multimodal pipeline
-- [ ] Embedding provider SPI for text/image/audio/video
-- [ ] Image-text cross-modal retrieval
-- [ ] Audio transcription, speaker/segment metadata integration
-- [ ] Video frame/clip and temporal segment retrieval
-- [ ] Asynchronous ingestion jobs and status APIs
+## 阶段 1：检索核心能力
 
-## Phase 3 — Enterprise service
-- [ ] Tenant/workspace/project resource model
-- [ ] Authentication and authorization integration (RBAC)
-- [ ] Audit events and request tracing
-- [ ] Rate limits, quotas and workload isolation
-- [ ] API keys and service-to-service identity
-- [ ] Collection lifecycle and index management
+- [ ] 稳定的 Collection 与数据资产 Schema，支持 Schema 演进
+- [ ] 元数据过滤 DSL（避免向不可信客户端直接暴露原始过滤表达式）
+- [ ] 全文索引与关键词检索
+- [ ] 混合检索与可配置的多路召回融合
+- [ ] 分页、分数归一化和检索结果解释
+- [ ] 幂等写入、更新删除和批量数据导入
 
-## Phase 4 — Production operations
-- [ ] S3-compatible object storage adapter
-- [ ] Backup/restore and disaster-recovery procedures
-- [ ] Metrics, logs and distributed tracing
-- [ ] Compaction and index rebuild workflows
-- [ ] HA topology and failure recovery validation
-- [ ] Load, soak, concurrency and fault-injection tests
+## 阶段 2：多模态数据处理与检索
+
+- [ ] 文本、图像、音频、视频 Embedding Provider SPI
+- [ ] 图文跨模态检索
+- [ ] 音频转写、说话人和片段元数据集成
+- [ ] 视频帧、视频片段和时间范围检索
+- [ ] 异步数据接入任务及状态 API
+
+## 阶段 3：企业级服务能力
+
+- [ ] Tenant / Workspace / Project 资源模型
+- [ ] 认证与授权集成（RBAC）
+- [ ] 审计事件和请求链路追踪
+- [ ] 限流、配额和工作负载隔离
+- [ ] API Key 与服务间身份认证
+- [ ] Collection 生命周期与索引管理
+
+## 阶段 4：生产运维能力
+
+- [ ] S3 兼容对象存储适配层
+- [ ] 备份恢复与灾难恢复流程
+- [ ] 指标、日志和分布式链路追踪
+- [ ] Compaction 与索引重建工作流
+- [ ] 高可用部署拓扑与故障恢复验证
+- [ ] 压力、长稳、并发和故障注入测试
