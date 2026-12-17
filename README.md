@@ -4,6 +4,10 @@
 
 > 当前仓库处于工程基础建设阶段。本项目的目标是逐步构建对标 LanceDB Enterprise 的企业级服务能力，并非声称当前版本已经具备完整的企业版能力。高可用、分布式协调、多租户隔离、备份恢复、可观测性和运维治理等能力，均需要后续逐步设计、实现和验证。
 
+## 产品规划（草案）
+
+[产品定义](docs/01-product/product-vision.md) · [业务场景与验收](docs/01-product/scenarios.md) · [特性全景](docs/01-product/feature-map.md) · [建议版本](docs/ROADMAP.md)
+
 ## 项目目标
 
 - 提供多模态数据及其元数据的存储与检索能力。
