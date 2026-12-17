@@ -1,43 +1,43 @@
-# Multimodal Retrieval Engine
+# 多模态检索引擎（Multimodal Retrieval Engine）
 
-An enterprise-oriented multimodal retrieval service built with **LanceDB SDK + FastAPI**.
+基于 **LanceDB SDK + FastAPI** 构建的企业级多模态检索服务。
 
-> Initial scaffold: a modular service foundation, not a claim of feature parity with LanceDB Enterprise. Enterprise capabilities such as HA, distributed coordination, multi-tenancy isolation, backup/restore, observability and operational governance will be implemented and validated incrementally.
+> 当前仓库处于工程基础建设阶段。本项目的目标是逐步构建对标 LanceDB Enterprise 的企业级服务能力，并非声称当前版本已经具备完整的企业版能力。高可用、分布式协调、多租户隔离、备份恢复、可观测性和运维治理等能力，均需要后续逐步设计、实现和验证。
 
-## Goals
+## 项目目标
 
-- Store and retrieve multimodal assets and their metadata.
-- Support vector, metadata and hybrid retrieval behind stable APIs.
-- Keep embedding generation pluggable: text/image/audio/video embedding models are external providers.
-- Provide a service layer for authentication, tenant boundaries, index lifecycle and operational controls.
-- Keep LanceDB-specific code behind a storage adapter.
+- 提供多模态数据及其元数据的存储与检索能力。
+- 通过稳定的 API 支持向量检索、元数据过滤和混合检索。
+- Embedding 模型采用可插拔设计，文本、图像、音频、视频模型由外部 Provider 提供。
+- 在服务层建设认证、租户边界、索引生命周期和运行管理能力。
+- 通过存储适配层隔离 LanceDB SDK 的具体实现，降低底层技术变更对上层的影响。
 
-## Architecture (initial)
+## 总体架构（初始设计）
 
 ```text
-Client / SDK
-    |
-    v
-FastAPI (API, validation, auth boundary)
-    |
-    +---- Asset / Collection / Search services
-    |          |
-    |          +---- Embedding provider interface (planned)
-    |          +---- Query planner (planned)
-    |
-    v
-LanceDB adapter
-    |
-    v
-LanceDB tables + vector indexes
+业务客户端 / SDK
+       |
+       v
+FastAPI 服务层（API、参数校验、认证入口）
+       |
+       +---- 数据资产 / Collection / 检索服务
+       |                |
+       |                +---- Embedding Provider 接口（规划中）
+       |                +---- 检索查询规划器（规划中）
+       |
+       v
+LanceDB 存储适配层
+       |
+       v
+LanceDB 数据表与向量索引
 
-Object storage (S3/OBS/MinIO) holds large binary payloads;
-LanceDB stores references, metadata and vector columns.
+对象存储（S3 / OBS / MinIO）保存大体积原始文件；
+LanceDB 保存对象引用、元数据和向量字段。
 ```
 
-## Quick start
+## 快速开始
 
-Python 3.11+ is recommended.
+建议使用 Python 3.11 及以上版本。
 
 ```bash
 python -m venv .venv
@@ -47,34 +47,34 @@ cp .env.example .env
 uvicorn app.main:app --reload
 ```
 
-- Health: http://localhost:8000/api/v1/health
-- API docs: http://localhost:8000/docs
+- 健康检查： http://localhost:8000/api/v1/health
+- API 文档： http://localhost:8000/docs
 
-By default, LanceDB data is stored under `./data/lancedb`.
+默认情况下，LanceDB 数据存储在 `./data/lancedb` 目录。
 
-## Initial API
+## 当前 API
 
-- `GET /health` — liveness check.
-- `GET /api/v1/collections` — list collections.
-- `POST /api/v1/collections/{name}` — create a collection with an explicit vector dimension.
-- `POST /api/v1/collections/{name}/records` — insert records.
-- `POST /api/v1/search` — vector search against a collection.
+- `GET /api/v1/health`：服务健康检查。
+- `GET /api/v1/collections`：查询 Collection 列表。
+- `POST /api/v1/collections/{name}`：创建 Collection，并指定向量维度。
+- `POST /api/v1/collections/{name}/records`：写入数据记录。
+- `POST /api/v1/search`：针对指定 Collection 执行向量检索。
 
-The first iteration accepts precomputed vectors. Model inference and modality-specific preprocessing are deliberately decoupled from the retrieval engine.
+当前版本接收预先计算好的向量。模型推理和不同模态的数据预处理与检索引擎解耦，后续通过 Provider 接口扩展。
 
+## Web 管理控制台（预览版）
 
-## Web Console (preview)
+React + TypeScript 前端工程位于 `web/` 目录，当前提供可导航的管理界面原型，包含：
 
-The React + TypeScript console lives in `web/`. It currently provides a navigable UI prototype for:
-- Overview dashboard
-- Dataset and index management
-- Multimodal retrieval playground
-- Data ingestion
-- API/service management, tenant & permission management, and operations monitoring
+- 平台总览
+- 数据集管理与索引管理
+- 多模态检索实验室
+- 数据接入
+- 服务与 API 管理、租户与权限管理、运维监控
 
-The console currently uses clearly marked demo data for most pages; it is **not yet wired to the backend APIs** except for the configured development proxy. Do not interpret dashboard metrics or playground results as live engine output.
+目前大部分页面使用明确标识的演示数据，**尚未与后端 API 完成真实对接**。仪表盘指标和检索结果不代表引擎的实时运行数据。
 
-Start the frontend in a separate terminal:
+在另一个终端启动前端：
 
 ```bash
 cd web
@@ -82,11 +82,11 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:5173. The Vite development server proxies `/api` requests to the FastAPI service at http://localhost:8000.
+浏览器访问 http://localhost:5173。Vite 开发服务器会将 `/api` 请求代理到 http://localhost:8000 的 FastAPI 服务。
 
-See [docs/UI_CONSOLE.md](docs/UI_CONSOLE.md) for the console scope and integration plan.
+控制台功能范围和后续对接计划见 [docs/UI_CONSOLE.md](docs/UI_CONSOLE.md)。
 
-## Development
+## 开发与测试
 
 ```bash
 pytest
@@ -94,12 +94,12 @@ ruff check .
 ruff format --check .
 ```
 
-## Roadmap
+## 建设路线
 
-1. **Foundation** — API contracts, LanceDB adapter, collection and record lifecycle.
-2. **Retrieval** — vector search, metadata filtering, full-text search and hybrid ranking.
-3. **Multimodal** — pluggable embedding providers, image/text cross-modal search, audio/video segment indexing.
-4. **Enterprise controls** — tenant/project isolation, RBAC integration, audit, quotas, rate limiting and API keys.
-5. **Production readiness** — object storage integration, backup/restore, HA design, metrics/tracing, load and recovery tests.
+1. **工程基础**：API 契约、LanceDB 适配层、Collection 与数据记录生命周期。
+2. **检索核心**：向量检索、元数据过滤、全文检索与混合排序。
+3. **多模态能力**：可插拔 Embedding Provider、图文跨模态检索、音视频片段索引。
+4. **企业级管理**：租户与项目隔离、RBAC 权限集成、审计、配额、限流和 API Key。
+5. **生产级能力**：对象存储集成、备份恢复、高可用设计、指标追踪、压力与故障恢复测试。
 
-See [docs/ROADMAP.md](docs/ROADMAP.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+详细内容见 [docs/ROADMAP.md](docs/ROADMAP.md) 和 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
