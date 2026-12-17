@@ -1,39 +1,39 @@
-# Web Console
+# Web 管理控制台
 
-## Purpose
+## 建设定位
 
-The console is the operator/developer-facing management UI for the Multimodal Retrieval Engine. It complements, rather than replaces, the REST API and SDK.
+Web 管理控制台面向多模态检索引擎的平台管理员、数据管理员和开发者，提供资源管理、检索调试和运行运维入口。控制台与 REST API、SDK 配合使用，不替代 API 和 SDK。
 
-## Navigation and initial scope
+## 功能模块与当前状态
 
-| Module | Initial UI scope | Backend integration |
+| 功能模块 | 初始功能范围 | 后端对接状态 |
 |---|---|---|
-| Overview | Service KPIs, request trend, storage and index status | Planned |
-| Dataset management | Collection list, modality, record count and vector dimension | Collection list/create API exists; UI integration pending |
-| Index management | Vector/full-text index inventory and lifecycle status | Planned |
-| Retrieval playground | Text/image/video/audio query modes, strategy and Top-K controls, ranked result presentation | Planned; current results are static demo fixtures |
-| Data ingestion | File/object storage/API entry points and task summary | Planned |
-| Service & API | Endpoints, API keys and usage | Planned |
-| Tenant & permissions | Tenant/workspace/project and RBAC administration | Planned |
-| Operations | Health, latency, logs, task and index monitoring | Planned |
+| 平台总览 | 服务指标、请求趋势、存储与索引状态 | 规划中，当前为演示数据 |
+| 数据集管理 | Collection 列表、模态、记录数和向量维度 | 后端已有列表/创建接口，前端待对接 |
+| 索引管理 | 向量/全文索引清单与生命周期状态 | 规划中 |
+| 检索实验室 | 文本/图像/视频/音频查询模式、检索策略、TopK 和排序结果 | 规划中，当前结果为静态演示数据 |
+| 数据接入 | 文件、对象存储、API 接入方式及任务概览 | 规划中 |
+| 服务与 API | 服务端点、API Key 和调用情况 | 规划中 |
+| 租户与权限 | Tenant / Workspace / Project 和 RBAC 管理 | 规划中 |
+| 运维监控 | 健康状态、延迟、日志、任务和索引监控 | 规划中 |
 
-## Technology
+## 前端技术栈
 
 - React + TypeScript + Vite
-- Ant Design
-- ECharts
-- FastAPI REST API (same-origin `/api` proxy in development)
+- Ant Design 组件库
+- ECharts 图表
+- FastAPI REST API（开发环境通过同源 `/api` 代理访问）
 
-## Run locally
+## 本地运行
 
-Start the backend from the repository root:
+先在仓库根目录启动后端：
 
 ```bash
 pip install -e ".[dev]"
 uvicorn app.main:app --reload
 ```
 
-Start the frontend in another terminal:
+再打开另一个终端启动前端：
 
 ```bash
 cd web
@@ -41,17 +41,19 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:5173.
+浏览器访问 http://localhost:5173。
 
-## Important implementation status
+## 当前实现说明
 
-This commit establishes the frontend shell, navigation, responsive layout and page-level interaction prototypes. Most page content uses explicit demo fixtures and does not represent live service metrics, real indexed assets or actual retrieval results. The next implementation step is to define API contracts and connect each screen incrementally, beginning with collection listing/creation and then retrieval.
+本阶段完成了前端工程骨架、导航、响应式布局和各页面交互原型。大部分页面使用明确的演示数据，不代表真实服务指标、真实索引资产或实际检索结果。
 
-## UI integration sequence
+下一步需要完善 API 契约，并逐步将页面接入真实后端，优先完成 Collection 查询与创建，再建设检索链路。
 
-1. Connect dataset list/create and show backend errors/loading/empty states.
-2. Define collection schema and asset APIs; implement sample preview and pagination.
-3. Implement index lifecycle APIs and progress reporting.
-4. Implement retrieval request contract, embedding-provider selection and real ranked results.
-5. Add ingestion jobs, object storage configuration and task status.
-6. Add identity/RBAC, API key lifecycle, audit and operational telemetry.
+## 前后端对接顺序
+
+1. 对接数据集列表和创建接口，补齐加载中、错误和空状态。
+2. 定义 Collection Schema 与数据资产 API，实现样本预览和分页。
+3. 实现索引生命周期 API 和构建进度展示。
+4. 定义检索请求契约、Embedding Provider 选择和真实召回结果展示。
+5. 增加数据接入任务、对象存储配置和任务状态。
+6. 增加身份与 RBAC、API Key 生命周期、审计和运维指标。
