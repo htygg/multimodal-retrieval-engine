@@ -62,6 +62,30 @@ By default, LanceDB data is stored under `./data/lancedb`.
 
 The first iteration accepts precomputed vectors. Model inference and modality-specific preprocessing are deliberately decoupled from the retrieval engine.
 
+
+## Web Console (preview)
+
+The React + TypeScript console lives in `web/`. It currently provides a navigable UI prototype for:
+- Overview dashboard
+- Dataset and index management
+- Multimodal retrieval playground
+- Data ingestion
+- API/service management, tenant & permission management, and operations monitoring
+
+The console currently uses clearly marked demo data for most pages; it is **not yet wired to the backend APIs** except for the configured development proxy. Do not interpret dashboard metrics or playground results as live engine output.
+
+Start the frontend in a separate terminal:
+
+```bash
+cd web
+npm install
+npm run dev
+```
+
+Open http://localhost:5173. The Vite development server proxies `/api` requests to the FastAPI service at http://localhost:8000.
+
+See [docs/UI_CONSOLE.md](docs/UI_CONSOLE.md) for the console scope and integration plan.
+
 ## Development
 
 ```bash
