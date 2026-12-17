@@ -1,27 +1,29 @@
-# Architecture
+# 技术架构设计
 
-## Design principles
+## 设计原则
 
-1. **LanceDB is the retrieval/storage engine, not the entire enterprise platform.** The service owns API contracts, tenancy, policy enforcement and operational workflows.
-2. **Separate binary object storage from vector/index storage.** Large media objects should normally live in S3-compatible storage (for example OBS/MinIO); LanceDB stores object references, metadata and embeddings.
-3. **Decouple embedding inference.** The engine accepts vectors and exposes provider interfaces in a later iteration; it should not hardwire one VLM or embedding model.
-4. **Keep SDK-specific behavior behind an adapter.** This limits the impact of SDK/API evolution and supports future storage backends.
+1. **LanceDB 是底层检索与存储引擎，不等同于完整的企业级平台。** 服务层负责 API 契约、租户管理、策略执行和运维流程。
+2. **原始对象存储与向量/索引存储分离。** 大体积媒体文件通常存放在 S3 兼容对象存储（例如 OBS、MinIO）中；LanceDB 保存对象引用、元数据和 Embedding。
+3. **Embedding 推理解耦。** 引擎接收向量，并在后续版本提供 Provider 接口，不绑定某一个 VLM 或 Embedding 模型。
+4. **通过适配层封装 SDK 差异。** 将 LanceDB SDK 的具体调用集中在存储适配层，降低 SDK/API 演进的影响，并为未来扩展其他存储后端保留空间。
 
-## Logical components
+## 逻辑组件
 
-- API layer: request validation, versioning and error mapping.
-- Service layer (next iteration): collection, asset, indexing and retrieval orchestration.
-- Retrieval layer (next iteration): query planning, vector search, lexical search, metadata filtering and rank fusion.
-- Storage adapter: LanceDB connection, table lifecycle, writes and search.
-- Object storage adapter (planned): media upload/download and lifecycle policies.
-- Platform integration (planned): identity, authorization, audit, metrics and tracing.
+- **API 层**：请求参数校验、接口版本管理和错误映射。
+- **服务层（后续建设）**：负责 Collection、数据资产、索引和检索流程编排。
+- **检索层（后续建设）**：负责查询规划、向量检索、全文检索、元数据过滤和多路召回融合。
+- **存储适配层**：负责 LanceDB 连接、数据表生命周期、数据写入和检索。
+- **对象存储适配层（规划中）**：负责媒体文件上传下载和生命周期策略。
+- **平台集成层（规划中）**：负责身份、授权、审计、指标和链路追踪。
 
-## Initial data shape
+## 初始数据模型
 
-A record contains a stable ID, modality, optional object URI, optional text, metadata and an embedding vector. Video/audio should be represented as assets plus time-bounded segments rather than embedding an entire long media file as one indivisible record.
+一条数据记录包含稳定 ID、模态类型、可选的对象 URI、可选文本、元数据和 Embedding 向量。
 
-## Deployment evolution
+对于视频和音频，建议采用“媒体资产 + 带时间范围的片段”进行建模，而不是将整段长媒体作为一个不可拆分的向量记录。这样可以支持片段级召回、时间定位和结果回溯。
 
-- Local development: embedded LanceDB in a single API process.
-- Shared service: API replicas with a deliberately designed shared storage topology; validate concurrent read/write semantics and filesystem/object-store behavior before scaling horizontally.
-- Production: define durability, backup/restore, compaction, index rebuild, concurrency and recovery SLOs through architecture and load tests. Do not assume that adding FastAPI replicas alone provides high availability.
+## 部署形态演进
+
+- **本地开发**：单个 API 进程内嵌 LanceDB，适用于开发调试和功能验证。
+- **共享服务**：可部署多个 API 实例，但必须明确共享存储拓扑，并验证并发读写语义、文件系统或对象存储行为后再进行横向扩展。
+- **生产环境**：通过架构设计和压测明确数据持久性、备份恢复、Compaction、索引重建、并发访问和故障恢复等 SLO。不能假设仅增加 FastAPI 实例就自然具备高可用能力。
