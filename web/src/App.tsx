@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import {
   ApiOutlined, AppstoreOutlined, BarChartOutlined, CloudUploadOutlined,
   CodeOutlined, DatabaseOutlined, DeploymentUnitOutlined, ExperimentOutlined,
-  FileSearchOutlined, FolderOpenOutlined, KeyOutlined, MenuFoldOutlined,
+  FileSearchOutlined, FolderOpenOutlined, MenuFoldOutlined,
   MenuUnfoldOutlined, SearchOutlined, SettingOutlined, ShieldCheckOutlined,
   ThunderboltOutlined, TeamOutlined,
 } from '@ant-design/icons'
