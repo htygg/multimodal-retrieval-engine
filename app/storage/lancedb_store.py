@@ -19,7 +19,9 @@ class LanceDBStore:
     def list_collections(self) -> list[str]:
         return self._db.table_names()
 
-    def create_collection(self, name: str, vector_dimension: int, vector_column: str = "vector") -> None:
+    def create_collection(
+        self, name: str, vector_dimension: int, vector_column: str = "vector"
+    ) -> None:
         if name in self._db.table_names():
             raise ValueError(f"Collection already exists: {name}")
         schema = pa.schema(
