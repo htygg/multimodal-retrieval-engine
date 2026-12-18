@@ -191,18 +191,6 @@ export default function Assets() {
     finally { setBusy(false); }
   }
 
-  async function addTag(value: string) {
-    if (!value.trim() || !datasetId) return;
-    try {
-      const created = await request<TagDef>(root + "/" + datasetId + "/tags", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: value.trim(), category: "自定义", color: "blue" }),
-      });
-      setTagDefs((old) => old.some((item) => item.name === created.name) ? old : [...old, created]);
-      message.success("标签已创建");
-    } catch (e) { message.error(e instanceof Error ? e.message : String(e)); }
-  }
-
   const uploadProps: UploadProps = {
     multiple: true, accept: "image/jpeg,image/png,image/webp", fileList: files,
     beforeUpload: (file) => { setFiles((old) => [...old, { uid: file.uid, name: file.name, status: "done", originFileObj: file }]); return false; },
