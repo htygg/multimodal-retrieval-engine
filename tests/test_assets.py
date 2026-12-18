@@ -1,6 +1,9 @@
 import sqlite3
 from io import BytesIO
 
+import lancedb
+import pyarrow as pa
+
 from fastapi.testclient import TestClient
 from PIL import Image
 
@@ -174,3 +177,52 @@ def test_dataset_lifecycle_and_image_tags(tmp_path, monkeypatch):
         assert deleted_dataset.status_code == 204
         assert all(row["id"] != dataset_id for row in client.get(url).json())
         assert client.get(path).status_code == 404
+
+
+
+def test_v2_lance_table_migrates_to_tags_schema(tmp_path, monkeypatch):
+    monkeypatch.setattr(get_settings(), "asset_root", str(tmp_path))
+    url = "/api/v1/datasets"
+    with TestClient(create_app()) as client:
+        created = client.post(
+            url, json={"project": "legacy", "name": "v2-assets"}
+        ).json()
+        dataset_id = created["id"]
+        store = lancedb.connect(str(tmp_path / "images"))
+        store.drop_table("images_v3_" + dataset_id, ignore_missing=True)
+        old_schema = pa.schema(
+            [
+                ("id", pa.string()),
+                ("filename", pa.string()),
+                ("scene", pa.string()),
+                ("caption", pa.string()),
+                ("width", pa.int32()),
+                ("height", pa.int32()),
+                ("thumbnail", pa.binary()),
+                ("original", pa.binary()),
+                ("vector", pa.list_(pa.float32(), 192)),
+            ]
+        )
+        old_table = store.create_table("images_v2_" + dataset_id, schema=old_schema)
+        raw = picture("cyan")["file"][1]
+        old_table.add(
+            [{
+                "id": "a" * 64,
+                "filename": "legacy.png",
+                "scene": "legacy-scene",
+                "caption": "legacy image",
+                "width": 40,
+                "height": 30,
+                "thumbnail": raw,
+                "original": raw,
+                "vector": [0.0] * 192,
+            }]
+        )
+
+        detail = client.get(url + "/" + dataset_id)
+        assert detail.status_code == 200, detail.text
+        results = client.post(url + "/" + dataset_id + "/search").json()
+        assert len(results) == 1
+        assert results[0]["filename"] == "legacy.png"
+        assert results[0]["tags"] == []
+        assert "tags" in detail.json()["fields"]
