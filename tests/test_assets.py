@@ -299,6 +299,15 @@ def test_semantic_image_index_and_text_search(tmp_path, monkeypatch):
         assert job.json()["status"] == "completed"
         assert job.json()["processed_count"] == 2
 
+        queued = client.post(path + "/semantic-index/rebuild")
+        assert queued.status_code == 202
+        queued_id = queued.json()["job_id"]
+        cancelled = client.post(
+            path + "/semantic-index/jobs/" + queued_id + "/cancel"
+        )
+        assert cancelled.status_code == 200
+        assert cancelled.json()["status"] == "cancelled"
+
         text_query = client.post(
             path + "/search", data={"mode": "semantic", "q": "find a car"}
         )
