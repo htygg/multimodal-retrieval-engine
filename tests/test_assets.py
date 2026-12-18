@@ -35,6 +35,9 @@ def test_assets(tmp_path, monkeypatch):
             == 422
         )
         assert c.get(path).json()["scenes"] == {"街道": 2}
+        listed = next(row for row in c.get(url).json() if row["id"] == ds["id"])
+        assert listed["count"] == 2
+        assert listed["partition_count"] == 1
         assert (
             c.post(path + "/search", data={"q": "RED", "scene": "街道"}).json()[0]["caption"]
             == "red"
@@ -42,6 +45,9 @@ def test_assets(tmp_path, monkeypatch):
         assert c.post(path + "/search", data={"q": "' OR 1=1 --"}).json() == []
         hits = c.post(path + "/search", files=picture("blue")).json()
         assert hits[0]["caption"] == "blue"
+        assert 0 <= hits[0]["similarity"] <= 100
+        assert 0 <= hits[0]["color_similarity"] <= 100
+        assert 0 <= hits[0]["spatial_similarity"] <= 100
         image = "/images/" + hits[0]["id"]
         assert c.get(path + image).headers["content-type"] == "image/jpeg"
         assert c.get(path + image + "?original=true").content == picture("blue")["file"][1]

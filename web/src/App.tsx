@@ -1,4 +1,5 @@
 import Assets from './Assets'
+import DatasetRegistry from './DatasetRegistry'
 import { useMemo, useState } from 'react'
 import {
   AppstoreOutlined, ApiOutlined, BarChartOutlined, CloudUploadOutlined,
@@ -7,7 +8,7 @@ import {
   SearchOutlined, SettingOutlined, TeamOutlined,
   PlusOutlined, MoreOutlined, EditOutlined,
   EnvironmentOutlined, FileImageOutlined, AudioOutlined, VideoCameraOutlined,
-  TableOutlined, FilterOutlined, DownloadOutlined,
+  TableOutlined, DownloadOutlined,
 } from '@ant-design/icons'
 import {
   Alert, Avatar, Badge, Button, Card, Checkbox, Col, Descriptions, Divider,
@@ -136,9 +137,6 @@ function DatasetList({onOpen}:{onOpen:(d:Dataset)=>void}) {
  ]
  return <Table rowKey="key" columns={cols} dataSource={datasets} scroll={{x:1400}}/>
 }
-function DatasetsPage({onOpen}:{onOpen:(d:Dataset)=>void}) {
- return <><Heading title="数据集管理" sub="统一管理多模态数据资产、Schema、分区、版本和访问权限" extra={<Space><Button>导入数据</Button><Button type="primary" icon={<PlusOutlined/>}>创建数据集</Button></Space>}/><Row gutter={12} className="section-row">{[['数据集总数','28'],['数据记录','348.6 万'],['存储容量','12.8 TB'],['待处理任务','3']].map(([k,v])=><Col xs={12} md={6} key={k}><Card size="small"><Statistic title={k} value={v}/></Card></Col>)}</Row><Card className="section-row"><div className="filter-bar"><Input placeholder="搜索数据集名称" prefix={<SearchOutlined/>} style={{width:230}}/><Select placeholder="业务场景" allowClear options={['户外旅行','交通视频分析','工业音频质检','文档图文解析'].map(v=>({value:v,label:v}))}/><Select placeholder="数据模态" allowClear options={['图片','视频','音频','文本'].map(v=>({value:v,label:v}))}/><Select placeholder="数据状态" allowClear options={['可用','导入中','待处理','异常'].map(v=>({value:v,label:v}))}/><Button icon={<FilterOutlined/>}>筛选</Button></div><DatasetList onOpen={onOpen}/></Card></>
-}
 function TemplatesPage({onImport}:{onImport:(key:string)=>void}) {
  return <><Heading title="导入模板" sub="通过模板复用业务字段、Schema 映射与多模态处理策略" extra={<Button type="primary" icon={<PlusOutlined/>}>新建模板</Button>}/><Alert type="info" showIcon message="模板定义外部数据如何映射到目标数据集 Schema；模板与 Dataset Schema 独立版本管理，模板可在多个数据集中复用。" className="demo-alert"/><Row gutter={[16,16]}>{templateData.map(t=><Col xs={24} md={12} xl={6} key={t.key}><Card className="template-card" actions={[<Button type="link" onClick={()=>onImport(t.key)}>使用模板</Button>,<Button type="link">查看配置</Button>]}><div className="template-icon">{t.icon}</div><Space><Title level={5} style={{margin:0}}>{t.name}</Title><Tag>{t.scope}</Tag></Space><Text type="secondary">{t.desc}</Text><Divider/><Space wrap>{t.modalities.map(m=><Tag key={m}>{m}</Tag>)}</Space><div className="template-meta"><Text type="secondary">{t.fields} 个业务字段</Text><Text type="secondary">{t.scene}</Text></div></Card></Col>)}</Row><Card title="模板设计原则" className="section-row"><Descriptions column={{xs:1,md:2}}><Descriptions.Item label="系统字段">asset_id、modality、created_at 等平台公共字段</Descriptions.Item><Descriptions.Item label="业务字段">region、season、weather 等场景自定义字段</Descriptions.Item><Descriptions.Item label="技术字段">embedding、model_version、frame_timestamp 等处理字段</Descriptions.Item><Descriptions.Item label="版本策略">模板发布新版本，不覆盖历史导入任务使用的模板版本</Descriptions.Item></Descriptions></Card></>
 }
@@ -197,6 +195,6 @@ export default function App() {
  const [template,setTemplate]=useState('outdoor')
  const title=useMemo(()=>({assets:'图片工作台',overview:'平台总览',projects:'项目管理',datasets:'数据集管理',templates:'导入模板',ingestion:'导入任务',tasks:'任务中心',indexes:'索引管理',playground:'检索实验室',history:'检索历史',models:'模型目录',apis:'服务与 API',tenants:'租户与权限',monitoring:'运维监控'}[page]),[page])
  const startImport=(key:string)=>{setTemplate(key);setDrawer(true)}
- const content=page==='assets'?<Assets/>:selected?<DatasetDetail dataset={selected} onBack={()=>setSelected(null)}/>:page==='overview'?<Overview/>:page==='projects'?<ProjectsPage/>:page==='tasks'?<TaskCenter/>:page==='history'?<SearchHistory/>:page==='models'?<ModelCatalog/>:page==='datasets'?<DatasetsPage onOpen={setSelected}/>:page==='templates'?<TemplatesPage onImport={startImport}/>:page==='ingestion'?<IngestionPage onCreate={()=>startImport('outdoor')}/>:page==='indexes'?<Indexes/>:page==='playground'?<Playground/>:<AdminPage page={page as 'apis'|'tenants'|'monitoring'}/>
+ const content=page==='assets'?<Assets/>:selected?<DatasetDetail dataset={selected} onBack={()=>setSelected(null)}/>:page==='overview'?<Overview/>:page==='projects'?<ProjectsPage/>:page==='tasks'?<TaskCenter/>:page==='history'?<SearchHistory/>:page==='models'?<ModelCatalog/>:page==='datasets'?<DatasetRegistry/>:page==='templates'?<TemplatesPage onImport={startImport}/>:page==='ingestion'?<IngestionPage onCreate={()=>startImport('outdoor')}/>:page==='indexes'?<Indexes/>:page==='playground'?<Playground/>:<AdminPage page={page as 'apis'|'tenants'|'monitoring'}/>
  return <Layout className="app-shell"><Sider trigger={null} collapsible collapsed={collapsed} width={248} className="side-nav"><div className="brand"><div className="brand-mark"><SearchOutlined/></div>{!collapsed&&<div><div className="brand-name">MRE Console</div><div className="brand-caption">多模态检索引擎</div></div>}</div><Menu theme="light" mode="inline" selectedKeys={[selected?'datasets':page]} items={menuItems} onClick={({key})=>{setSelected(null);setPage(key as PageKey)}} className="main-menu"/>{!collapsed&&<div className="sider-bottom"><div className="engine-status">其他页面为演示数据</div><Text type="secondary">图片工作台已接入 API</Text></div>}</Sider><Layout><Header className="top-header"><Space><Button type="text" icon={collapsed?<MenuUnfoldOutlined/>:<MenuFoldOutlined/>} onClick={()=>setCollapsed(!collapsed)}/><Text type="secondary">控制台</Text><Text type="secondary">/</Text><Text strong>{selected?'数据集详情':title}</Text></Space><Space><Tag color="blue">开发环境</Tag><Avatar size="small" style={{background:'#e8edff',color:'#315efb'}}>A</Avatar><Text>管理员</Text><Button type="text" icon={<SettingOutlined/>}/></Space></Header><Content className="main-content">{content}<div className="footer-note">多模态检索引擎 · LanceDB + FastAPI</div></Content></Layout><ImportDrawer key={template} open={drawer} template={template} onClose={()=>setDrawer(false)}/></Layout>
 }

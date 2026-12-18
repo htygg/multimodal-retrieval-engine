@@ -1,5 +1,7 @@
 import hashlib
+import math
 import sqlite3
+from collections import Counter
 from contextlib import closing
 from io import BytesIO
 from pathlib import Path
@@ -16,6 +18,10 @@ from app.core.config import get_settings
 
 router = APIRouter(prefix="/datasets", tags=["Image datasets"])
 write_lock = Lock()
+LEGACY_PREFIX = "images_"
+TABLE_PREFIX = "images_v2_"
+FEATURE_VERSION = "color-spatial-v2"
+
 schema = pa.schema(
     [
         ("id", pa.string()),
@@ -44,25 +50,127 @@ def catalog():
     root.mkdir(parents=True, exist_ok=True)
     with closing(sqlite3.connect(root / "catalog.sqlite", check_same_thread=False)) as db:
         db.row_factory = sqlite3.Row
-        db.execute("""CREATE TABLE IF NOT EXISTS datasets(
-        id TEXT PRIMARY KEY, project TEXT, name TEXT, description TEXT,
-        created TEXT DEFAULT CURRENT_TIMESTAMP, UNIQUE(project,name))""")
+        db.execute(
+            """CREATE TABLE IF NOT EXISTS datasets(
+            id TEXT PRIMARY KEY, project TEXT, name TEXT, description TEXT,
+            created TEXT DEFAULT CURRENT_TIMESTAMP, UNIQUE(project,name))"""
+        )
         yield db
 
 
 def storage():
-    return lancedb.connect(str(Path(get_settings().asset_root) / "images"))
+    root = Path(get_settings().asset_root) / "images"
+    root.parent.mkdir(parents=True, exist_ok=True)
+    return lancedb.connect(str(root))
+
+
+def _features(image: Image.Image) -> list[float]:
+    """Return a 192-dim, normalized color-histogram + spatial descriptor."""
+    image = image.convert("RGB").resize((64, 64))
+    pixels = list(image.getdata())
+
+    # Global RGB histograms: 16 bins per channel (48 dimensions).
+    histogram = [0.0] * 48
+    for red, green, blue in pixels:
+        histogram[red // 16] += 1
+        histogram[16 + green // 16] += 1
+        histogram[32 + blue // 16] += 1
+    histogram = [v / len(pixels) for v in histogram]
+    hist_norm = math.sqrt(sum(v * v for v in histogram)) or 1.0
+    histogram = [math.sqrt(0.55) * v / hist_norm for v in histogram]
+
+    # 4x4 spatial cells, each with RGB mean, RGB standard deviation and
+    # a 3-bin luminance histogram (9 values per cell = 144 dimensions).
+    spatial: list[float] = []
+    cell_size = 16
+    for cell_y in range(4):
+        for cell_x in range(4):
+            cell = [
+                pixels[y * 64 + x]
+                for y in range(cell_y * cell_size, (cell_y + 1) * cell_size)
+                for x in range(cell_x * cell_size, (cell_x + 1) * cell_size)
+            ]
+            means = [sum(p[c] for p in cell) / len(cell) / 255 for c in range(3)]
+            stds = [
+                math.sqrt(sum((p[c] / 255 - means[c]) ** 2 for p in cell) / len(cell))
+                for c in range(3)
+            ]
+            luminance = [0, 0, 0]
+            for red, green, blue in cell:
+                value = (0.299 * red + 0.587 * green + 0.114 * blue) / 256
+                luminance[min(2, int(value * 3))] += 1
+            spatial.extend(means)
+            spatial.extend(stds)
+            spatial.extend(v / len(cell) for v in luminance)
+    spatial_norm = math.sqrt(sum(v * v for v in spatial)) or 1.0
+    spatial = [math.sqrt(0.45) * v / spatial_norm for v in spatial]
+    return histogram + spatial
+
+
+def _distance(left: list[float], right: list[float]) -> float:
+    return math.sqrt(sum((a - b) ** 2 for a, b in zip(left, right, strict=True)))
+
+
+def _similarity(left: list[float], right: list[float]) -> dict[str, float]:
+    color_distance = _distance(left[:48], right[:48])
+    spatial_distance = _distance(left[48:], right[48:])
+    color = max(0.0, min(100.0, (1 - color_distance / math.sqrt(1.1)) * 100))
+    spatial = max(0.0, min(100.0, (1 - spatial_distance / math.sqrt(0.9)) * 100))
+    combined_distance = math.sqrt(color_distance**2 + spatial_distance**2)
+    combined = max(0.0, min(100.0, (1 - combined_distance / math.sqrt(2)) * 100))
+    return {
+        "similarity": round(combined, 1),
+        "color_similarity": round(color, 1),
+        "spatial_similarity": round(spatial, 1),
+    }
+
+
+def _dataset_table(dataset_id: str):
+    db = storage()
+    names = set(db.table_names())
+    target = TABLE_PREFIX + dataset_id
+    if target in names:
+        return db.open_table(target)
+
+    legacy = LEGACY_PREFIX + dataset_id
+    if legacy in names:
+        old = db.open_table(legacy)
+        new = db.create_table(target, schema=schema)
+        old_rows = old.search().select(
+            ["id", "filename", "scene", "caption", "width", "height", "thumbnail", "original"]
+        ).limit(None).to_list()
+        migrated = []
+        for row in old_rows:
+            with Image.open(BytesIO(row["original"])) as source:
+                feature = _features(ImageOps.exif_transpose(source).convert("RGB"))
+            migrated.append({**row, "vector": feature})
+        if migrated:
+            new.add(migrated)
+        return new
+
+    return db.create_table(target, schema=schema)
 
 
 def table(dataset_id: str, db=Depends(catalog)):
     if not db.execute("SELECT 1 FROM datasets WHERE id=?", (dataset_id,)).fetchone():
         raise HTTPException(404, "数据集不存在")
-    return storage().open_table("images_" + dataset_id)
+    return _dataset_table(dataset_id)
 
 
 @router.get("")
 def datasets(db=Depends(catalog)):
-    return [dict(row) for row in db.execute("SELECT * FROM datasets ORDER BY rowid DESC")]
+    result = []
+    for row in db.execute("SELECT * FROM datasets ORDER BY rowid DESC"):
+        item = dict(row)
+        images = _dataset_table(item["id"])
+        scenes = Counter(
+            images.search().select(["scene"]).limit(None).to_arrow()["scene"].to_pylist()
+        )
+        item["count"] = sum(scenes.values())
+        item["partition_count"] = len(scenes)
+        item["table"] = images.name
+        result.append(item)
+    return result
 
 
 @router.post("", status_code=201)
@@ -74,7 +182,7 @@ def create(data: Dataset, db=Depends(catalog)):
                 "INSERT INTO datasets(id,project,name,description) VALUES(?,?,?,?)",
                 (key, data.project, data.name, data.description),
             )
-            storage().create_table("images_" + key, schema=schema)
+            _dataset_table(key)
     except sqlite3.IntegrityError as exc:
         raise HTTPException(409, "同一项目下数据集名称已存在") from exc
     return {"id": key, **data.model_dump()}
@@ -91,9 +199,7 @@ def decode(file):
             image = ImageOps.exif_transpose(src).convert("RGB")
     except (OSError, ValueError, Image.DecompressionBombError, SyntaxError) as exc:
         raise HTTPException(422, "请上传有效的 JPEG、PNG 或 WebP 图片") from exc
-    # Local visual baseline, independent of external model downloads.
-    vector = [v / 255 for v in image.resize((8, 8)).tobytes()]
-    return raw, image, vector
+    return raw, image, _features(image)
 
 
 @router.post("/{dataset_id}/images")
@@ -132,15 +238,17 @@ def ingest(
 
 @router.get("/{dataset_id}")
 def detail(images=Depends(table)):
-    from collections import Counter
-
-    scenes = Counter(images.search().select(["scene"]).limit(None).to_arrow()["scene"].to_pylist())
+    scenes = Counter(
+        images.search().select(["scene"]).limit(None).to_arrow()["scene"].to_pylist()
+    )
     return {
         "scenes": scenes,
         "count": sum(scenes.values()),
+        "partition_count": len(scenes),
         "version": images.version,
         "table": images.name,
-        "fields": {f.name: str(f.type) for f in schema},
+        "feature_version": FEATURE_VERSION,
+        "fields": {field.name: str(field.type) for field in schema},
     }
 
 
@@ -153,7 +261,12 @@ def search(
     limit: int = Query(24, ge=1, le=100),
     images=Depends(table),
 ):
-    query = images.search(decode(file)[2] if file else None).select(columns)
+    reference_vector = decode(file)[2] if file else None
+    if reference_vector:
+        query = images.search(reference_vector).select(columns + ["vector"])
+    else:
+        query = images.search().select(columns)
+
     filters = []
     if scene:
         filters.append("scene = '" + scene.replace("'", "''") + "'")
@@ -169,7 +282,16 @@ def search(
         )
     if filters:
         query = query.where(" AND ".join(filters))
-    return query.offset(offset).limit(limit).to_list()
+
+    rows = query.offset(offset).limit(limit).to_list()
+    results = []
+    for row in rows:
+        item = {key: row.get(key) for key in columns}
+        if reference_vector:
+            item.update(_similarity(reference_vector, row["vector"]))
+            item["distance"] = round(_distance(reference_vector, row["vector"]), 5)
+        results.append(item)
+    return results
 
 
 @router.get("/{dataset_id}/images/{key}")
@@ -180,5 +302,9 @@ def preview(key: str, original: bool = False, images=Depends(table)):
         if rows:
             data = rows[0][field]
             mime = Image.MIME[Image.open(BytesIO(data)).format]
-            return Response(data, media_type=mime, headers={"X-Content-Type-Options": "nosniff"})
+            return Response(
+                data,
+                media_type=mime,
+                headers={"X-Content-Type-Options": "nosniff"},
+            )
     raise HTTPException(404, "图片不存在")
