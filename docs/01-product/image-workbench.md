@@ -58,6 +58,7 @@ Scene、Tags、Caption 不互相替代。业务字段（如 region、season、we
 - POST /api/v1/datasets/{dataset_id}/tags
 - PATCH /api/v1/datasets/{dataset_id}/images/{image_id}
 - POST /api/v1/datasets/{dataset_id}/images/batch-update
+- POST /api/v1/datasets/{dataset_id}/images/batch-delete
 - DELETE /api/v1/datasets/{dataset_id}/images/{image_id}
 
 ## 8. 当前边界与后续演进
