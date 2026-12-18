@@ -113,7 +113,7 @@ def get_job(db, job_id: str):
 def list_jobs(db, dataset_id: str, limit: int = 20):
     rows = db.execute(
         """SELECT * FROM semantic_index_jobs WHERE dataset_id=?
-        ORDER BY created_at DESC LIMIT ?""",
+        ORDER BY rowid DESC LIMIT ?""",
         (dataset_id, limit),
     ).fetchall()
     return [dict(row) for row in rows]
