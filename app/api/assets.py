@@ -183,7 +183,8 @@ def _dataset_table(dataset_id: str):
     if previous in names:
         old = db.open_table(previous)
         new = db.create_table(target, schema=schema)
-        migrated = [{**row, "tags": row.get("tags") or []} for row in old.search().limit(None).to_list()]
+        old_rows = old.search().limit(None).to_list()
+        migrated = [{**row, "tags": row.get("tags") or []} for row in old_rows]
         if migrated:
             new.add(migrated)
         return new
@@ -258,7 +259,10 @@ def datasets(db=Depends(catalog)):
         item["table"] = images.name
         item["storage_bytes"] = storage_bytes
         item["modalities"] = ["图片"] if item["count"] else []
-        item["status"] = "已归档" if item.get("status") == "archived" else ("可用" if item["count"] else "空数据集")
+        if item.get("status") == "archived":
+            item["status"] = "已归档"
+        else:
+            item["status"] = "可用" if item["count"] else "空数据集"
         result.append(item)
     return result
 
@@ -285,7 +289,11 @@ def update_dataset(dataset_id: str, data: DatasetUpdate, db=Depends(catalog)):
     ).fetchone()
     if current is None:
         raise HTTPException(404, "数据集不存在")
-    values = {key: value for key, value in data.model_dump(exclude_unset=True).items() if value is not None}
+    values = {
+        key: value
+        for key, value in data.model_dump(exclude_unset=True).items()
+        if value is not None
+    }
     if not values:
         return dict(current)
     assignments = ", ".join(f"{key}=?" for key in values)
@@ -327,7 +335,8 @@ def delete_dataset(dataset_id: str, db=Depends(catalog)):
 @router.post("/{dataset_id}/archive")
 def archive_dataset(dataset_id: str, db=Depends(catalog)):
     result = db.execute(
-        "UPDATE datasets SET status='archived', updated=CURRENT_TIMESTAMP WHERE id=? AND status='active'",
+        """UPDATE datasets SET status='archived', updated=CURRENT_TIMESTAMP
+        WHERE id=? AND status='active'""",
         (dataset_id,),
     )
     db.commit()
@@ -339,7 +348,8 @@ def archive_dataset(dataset_id: str, db=Depends(catalog)):
 @router.post("/{dataset_id}/restore")
 def restore_dataset(dataset_id: str, db=Depends(catalog)):
     result = db.execute(
-        "UPDATE datasets SET status='active', updated=CURRENT_TIMESTAMP WHERE id=? AND status='archived'",
+        """UPDATE datasets SET status='active', updated=CURRENT_TIMESTAMP
+        WHERE id=? AND status='archived'""",
         (dataset_id,),
     )
     db.commit()
@@ -351,7 +361,8 @@ def restore_dataset(dataset_id: str, db=Depends(catalog)):
 @router.get("/{dataset_id}/tags")
 def list_tags(dataset_id: str, db=Depends(catalog), images=Depends(table)):
     rows = db.execute(
-        "SELECT name,category,color,source FROM dataset_tags WHERE dataset_id=? ORDER BY category,name",
+        """SELECT name,category,color,source FROM dataset_tags
+        WHERE dataset_id=? ORDER BY category,name""",
         (dataset_id,),
     ).fetchall()
     return [dict(row) for row in rows]
@@ -365,7 +376,8 @@ def create_tag(dataset_id: str, data: dict, db=Depends(catalog), images=Depends(
     category = str(data.get("category", "")).strip()[:64]
     color = str(data.get("color", "blue")).strip()[:24]
     db.execute(
-        "INSERT OR IGNORE INTO dataset_tags(dataset_id,name,category,color,source) VALUES(?,?,?,?,?)",
+        """INSERT OR IGNORE INTO dataset_tags
+        (dataset_id,name,category,color,source) VALUES(?,?,?,?,?)""",
         (dataset_id, name, category, color, "manual"),
     )
     db.commit()
@@ -404,7 +416,11 @@ def ingest(
         raise HTTPException(422, "请填写场景")
     try:
         parsed_tags = json.loads(tags)
-        if not isinstance(parsed_tags, list) or len(parsed_tags) > 30 or any(not isinstance(tag, str) for tag in parsed_tags):
+        if (
+            not isinstance(parsed_tags, list)
+            or len(parsed_tags) > 30
+            or any(not isinstance(tag, str) for tag in parsed_tags)
+        ):
             raise ValueError("invalid tags")
         parsed_tags = list(dict.fromkeys(tag.strip() for tag in parsed_tags if tag.strip()))
         if any(len(tag) > 64 for tag in parsed_tags):
@@ -543,7 +559,10 @@ def search(
 
 
 @router.patch("/{dataset_id}/images/{key}")
-def update_image(dataset_id: str, key: str, data: ImageUpdate, images=Depends(table), db=Depends(catalog)):
+def update_image(
+    dataset_id: str, key: str, data: ImageUpdate,
+    images=Depends(table), db=Depends(catalog),
+):
     ensure_writable(dataset_id, db)
     if len(key) != 64 or not all(char in "0123456789abcdef" for char in key):
         raise HTTPException(404, "图片不存在")
@@ -561,13 +580,19 @@ def update_image(dataset_id: str, key: str, data: ImageUpdate, images=Depends(ta
         raise HTTPException(404, "图片不存在")
     images.update(where="id = '" + key + "'", values=changes)
     for tag in changes.get("tags", []):
-        db.execute("INSERT OR IGNORE INTO dataset_tags(dataset_id,name) VALUES(?,?)", (dataset_id, tag))
+        db.execute(
+            "INSERT OR IGNORE INTO dataset_tags(dataset_id,name) VALUES(?,?)",
+            (dataset_id, tag),
+        )
     _refresh_stats(images, dataset_id, db)
     return {"id": key, **changes}
 
 
 @router.post("/{dataset_id}/images/batch-update")
-def batch_update_images(dataset_id: str, data: BatchImageUpdate, images=Depends(table), db=Depends(catalog)):
+def batch_update_images(
+    dataset_id: str, data: BatchImageUpdate,
+    images=Depends(table), db=Depends(catalog),
+):
     ensure_writable(dataset_id, db)
     changes = data.model_dump(exclude={"image_ids"}, exclude_unset=True)
     if not changes:
@@ -579,7 +604,10 @@ def batch_update_images(dataset_id: str, data: BatchImageUpdate, images=Depends(
         changes["tags"] = list(dict.fromkeys(tag.strip() for tag in tags))
     if "scene" in changes and not (changes["scene"] or "").strip():
         raise HTTPException(422, "场景不能为空")
-    safe_ids = [value for value in data.image_ids if len(value) == 64 and all(char in "0123456789abcdef" for char in value)]
+    safe_ids = [
+        value for value in data.image_ids
+        if len(value) == 64 and all(char in "0123456789abcdef" for char in value)
+    ]
     updated = 0
     for image_id in safe_ids:
         if images.count_rows("id = '" + image_id + "'"):
@@ -611,7 +639,12 @@ def _refresh_stats(images, dataset_id: str, db):
         VALUES(?,?,?,?) ON CONFLICT(dataset_id) DO UPDATE SET
         record_count=excluded.record_count, storage_bytes=excluded.storage_bytes,
         scene_counts_json=excluded.scene_counts_json, updated_at=CURRENT_TIMESTAMP""",
-        (dataset_id, len(rows), sum(len(row["original"] or b"") for row in rows), json.dumps(scenes, ensure_ascii=False)),
+        (
+            dataset_id,
+            len(rows),
+            sum(len(row["original"] or b"") for row in rows),
+            json.dumps(scenes, ensure_ascii=False),
+        ),
     )
     db.commit()
 
