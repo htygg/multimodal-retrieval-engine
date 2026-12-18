@@ -8,7 +8,7 @@ import {
   SearchOutlined, SettingOutlined, TeamOutlined,
   PlusOutlined, MoreOutlined, EditOutlined,
   EnvironmentOutlined, FileImageOutlined, AudioOutlined, VideoCameraOutlined,
-  TableOutlined, FilterOutlined, DownloadOutlined,
+  TableOutlined, DownloadOutlined,
 } from '@ant-design/icons'
 import {
   Alert, Avatar, Badge, Button, Card, Checkbox, Col, Descriptions, Divider,
