@@ -75,7 +75,7 @@ def create_job(
     batch_size: int = 16,
 ) -> dict:
     active = db.execute(
-        """SELECT id,status FROM semantic_index_jobs
+        """SELECT * FROM semantic_index_jobs
         WHERE dataset_id=? AND status IN ('queued','running','retrying')
         ORDER BY created_at DESC LIMIT 1""",
         (dataset_id,),
@@ -309,7 +309,7 @@ def process_one_job() -> bool:
             )
             _update_job(
                 db, job["id"], status="completed",
-                completed_at="CURRENT_TIMESTAMP", last_error="",
+                completed_at="__now__", last_error="",
             )
         if previous and previous["table_name"] != job["table_name"]:
             store.drop_table(previous["table_name"], ignore_missing=True)
