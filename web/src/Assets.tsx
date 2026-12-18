@@ -106,7 +106,7 @@ export default function Assets() {
     request<SemanticStatus>(root + "/" + datasetId + "/semantic-index")
       .then(setSemanticStatus)
       .catch(() => setSemanticStatus(undefined));
-  }, [datasetId]);
+  }, [datasetId, info?.count]);
 
   useEffect(() => {
     if (!reference) { setReferenceUrl(""); return; }
@@ -310,11 +310,11 @@ export default function Assets() {
                 { value: "semantic", label: "语义检索" },
               ]}
             />
-            <Input.Search allowClear placeholder="搜索文件名、场景或描述" value={keyword} onChange={(event) => setKeyword(event.target.value)} />
+            <Input.Search allowClear placeholder={searchMode === "semantic" ? "描述你要查找的图片，例如：夜间道路上的挖掘机" : "搜索文件名、场景或描述"} value={keyword} onChange={(event) => setKeyword(event.target.value)} />
             <Button icon={<SearchOutlined />} onClick={() => document.getElementById("image-reference")?.click()}>以图搜图</Button>
             {searchMode === "semantic" && semanticStatus?.configured && (
               <Button loading={busy} onClick={() => void buildSemanticIndex()} disabled={!info?.count}>
-                {semanticStatus.ready && !semanticStatus.needs_rebuild ? "重建语义索引" : "构建语义索引"}
+                {semanticStatus.indexed_count > 0 ? "重建语义索引" : "构建语义索引"}
               </Button>
             )}
             <input id="image-reference" type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(event) => setReference(event.target.files?.[0])} />
