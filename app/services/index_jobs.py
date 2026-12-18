@@ -343,6 +343,13 @@ class SemanticIndexWorker:
     def start(self):
         if self._thread and self._thread.is_alive():
             return
+        with closing(_connect()) as db:
+            ensure_job_schema(db)
+            db.execute(
+                "UPDATE semantic_index_jobs SET status='queued',updated_at=CURRENT_TIMESTAMP "
+                "WHERE status='running'"
+            )
+            db.commit()
         self._stop.clear()
         self._thread = threading.Thread(
             target=self._run, name="semantic-index-worker", daemon=True
