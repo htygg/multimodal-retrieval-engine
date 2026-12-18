@@ -64,7 +64,7 @@ flowchart TB
 
 SQLite Catalog 增加 `semantic_indexes`，记录 Dataset 当前使用的模型、维度、物理表名、已索引数量、更新时间和 stale 状态。
 
-模型或维度变化时生成新的 profile 表。重建先写 staging 表，成功后再切换，避免模型 API 失败时直接清空当前可用索引。
+每次重建生成唯一的不可变语义表名。先完整写入新表，再通过 SQLite Catalog 原子更新当前表指针，最后清理旧表；模型 API 或写入失败时保留旧表和旧指针。该方式适配 LanceDB Embedded 不支持 rename_table 的限制。
 
 样本新增、修改和删除都会将语义索引标记为 stale。索引未覆盖全部样本或 stale 时拒绝语义检索，避免静默漏召回；需要重新构建索引。
 
