@@ -110,6 +110,7 @@ def catalog():
             is_stale INTEGER NOT NULL DEFAULT 0,
             updated_at TEXT DEFAULT CURRENT_TIMESTAMP)"""
         )
+        _ensure_column(db, "semantic_indexes", "is_stale", "INTEGER NOT NULL DEFAULT 0")
         stat_columns = {row["name"] for row in db.execute("PRAGMA table_info(dataset_stats)")}
         if "scene_counts_json" not in stat_columns:
             db.execute(
