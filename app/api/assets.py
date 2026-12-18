@@ -208,8 +208,11 @@ def _dataset_table(dataset_id: str):
 
 
 def table(dataset_id: str, db=Depends(catalog)):
-    if not db.execute("SELECT 1 FROM datasets WHERE id=?", (dataset_id,)).fetchone():
+    row = db.execute("SELECT status FROM datasets WHERE id=?", (dataset_id,)).fetchone()
+    if row is None or row["status"] == "deleted":
         raise HTTPException(404, "数据集不存在")
+    if row["status"] != "active":
+        raise HTTPException(409, "数据集当前为只读状态，不能修改")
     return _dataset_table(dataset_id)
 
 
@@ -305,7 +308,9 @@ def delete_dataset(dataset_id: str, db=Depends(catalog)):
         (dataset_id,),
     )
     db.commit()
-    storage().drop_table(table_name, ignore_missing=True)
+    store = storage()
+    for candidate in (table_name, "images_v2_" + dataset_id, LEGACY_PREFIX + dataset_id):
+        store.drop_table(candidate, ignore_missing=True)
     db.execute("DELETE FROM dataset_tags WHERE dataset_id=?", (dataset_id,))
     db.execute("DELETE FROM dataset_stats WHERE dataset_id=?", (dataset_id,))
     db.execute("DELETE FROM datasets WHERE id=?", (dataset_id,))
@@ -436,6 +441,11 @@ def ingest(
             scene_counts_json=excluded.scene_counts_json, updated_at=CURRENT_TIMESTAMP""",
             (dataset_id, len(raw), json.dumps(scene_counts, ensure_ascii=False)),
         )
+        for tag in parsed_tags:
+            db.execute(
+                "INSERT OR IGNORE INTO dataset_tags(dataset_id,name) VALUES(?,?)",
+                (dataset_id, tag),
+            )
         db.commit()
     return {"id": key, "duplicate": False}
 
@@ -542,6 +552,8 @@ def update_image(dataset_id: str, key: str, data: ImageUpdate, images=Depends(ta
     if images.count_rows("id = '" + key + "'") == 0:
         raise HTTPException(404, "图片不存在")
     images.update(where="id = '" + key + "'", values=changes)
+    for tag in changes.get("tags", []):
+        db.execute("INSERT OR IGNORE INTO dataset_tags(dataset_id,name) VALUES(?,?)", (dataset_id, tag))
     _refresh_stats(images, dataset_id, db)
     return {"id": key, **changes}
 
@@ -564,6 +576,8 @@ def batch_update_images(dataset_id: str, data: BatchImageUpdate, images=Depends(
         if images.count_rows("id = '" + image_id + "'"):
             images.update(where="id = '" + image_id + "'", values=changes)
             updated += 1
+    for tag in changes.get("tags", []):
+        db.execute("INSERT OR IGNORE INTO dataset_tags(dataset_id,name) VALUES(?,?)", (dataset_id, tag))
     _refresh_stats(images, dataset_id, db)
     return {"updated": updated}
 
