@@ -66,6 +66,10 @@ class BatchImageUpdate(ImageUpdate):
     image_ids: list[str] = Field(min_length=1, max_length=500)
 
 
+class BatchImageDelete(BaseModel):
+    image_ids: list[str] = Field(min_length=1, max_length=500)
+
+
 def _ensure_column(db, table_name: str, column_name: str, definition: str):
     existing = {row["name"] for row in db.execute(f"PRAGMA table_info({table_name})")}
     if column_name not in existing:
@@ -628,27 +632,54 @@ def delete_image(dataset_id: str, key: str, images=Depends(table), db=Depends(ca
     ensure_writable(dataset_id, db)
     if len(key) != 64 or not all(char in "0123456789abcdef" for char in key):
         raise HTTPException(404, "图片不存在")
-    if images.count_rows("id = '" + key + "'") == 0:
+    rows = images.search().where("id = '" + key + "'").select(["original"]).limit(1).to_list()
+    if not rows:
         raise HTTPException(404, "图片不存在")
+    deleted_bytes = len(rows[0]["original"] or b"")
     images.delete("id = '" + key + "'")
-    _refresh_stats(images, dataset_id, db)
+    _refresh_stats(images, dataset_id, db, storage_delta=-deleted_bytes)
     return Response(status_code=204)
 
 
-def _refresh_stats(images, dataset_id: str, db):
-    rows = images.search().select(["scene", "original"]).limit(None).to_list()
+@router.post("/{dataset_id}/images/batch-delete")
+def batch_delete_images(
+    dataset_id: str, data: BatchImageDelete, images=Depends(table), db=Depends(catalog)
+):
+    ensure_writable(dataset_id, db)
+    safe_ids = [
+        value for value in data.image_ids
+        if len(value) == 64 and all(char in "0123456789abcdef" for char in value)
+    ]
+    if not safe_ids:
+        raise HTTPException(422, "没有有效的图片 ID")
+    predicate = "id IN (" + ", ".join("'" + value + "'" for value in safe_ids) + ")"
+    rows = images.search().where(predicate).select(["original"]).limit(None).to_list()
+    if not rows:
+        return {"deleted": 0}
+    deleted_bytes = sum(len(row["original"] or b"") for row in rows)
+    images.delete(predicate)
+    _refresh_stats(images, dataset_id, db, storage_delta=-deleted_bytes)
+    return {"deleted": len(rows)}
+
+
+def _refresh_stats(images, dataset_id: str, db, storage_delta: int = 0):
+    rows = images.search().select(["scene"]).limit(None).to_list()
     scenes = Counter(row["scene"] for row in rows)
+    stat = db.execute(
+        "SELECT storage_bytes FROM dataset_stats WHERE dataset_id=?", (dataset_id,)
+    ).fetchone()
+    if stat is None:
+        all_rows = images.search().select(["original"]).limit(None).to_list()
+        storage_bytes = sum(len(row["original"] or b"") for row in all_rows)
+    else:
+        storage_bytes = stat["storage_bytes"]
+    storage_bytes = max(0, storage_bytes + storage_delta)
     db.execute(
         """INSERT INTO dataset_stats(dataset_id,record_count,storage_bytes,scene_counts_json)
         VALUES(?,?,?,?) ON CONFLICT(dataset_id) DO UPDATE SET
         record_count=excluded.record_count, storage_bytes=excluded.storage_bytes,
         scene_counts_json=excluded.scene_counts_json, updated_at=CURRENT_TIMESTAMP""",
-        (
-            dataset_id,
-            len(rows),
-            sum(len(row["original"] or b"") for row in rows),
-            json.dumps(scenes, ensure_ascii=False),
-        ),
+        (dataset_id, len(rows), storage_bytes, json.dumps(scenes, ensure_ascii=False)),
     )
     db.commit()
 
