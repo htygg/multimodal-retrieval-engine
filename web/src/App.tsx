@@ -6,18 +6,17 @@ import {
   DatabaseOutlined, DeploymentUnitOutlined, FileSearchOutlined,
   MenuFoldOutlined, MenuUnfoldOutlined,
   SearchOutlined, SettingOutlined, TeamOutlined,
-  PlusOutlined, MoreOutlined, EditOutlined,
+  PlusOutlined, EditOutlined,
   EnvironmentOutlined, FileImageOutlined, AudioOutlined, VideoCameraOutlined,
   TableOutlined, DownloadOutlined,
 } from '@ant-design/icons'
 import {
-  Alert, Avatar, Badge, Button, Card, Checkbox, Col, Descriptions, Divider,
+  Alert, Avatar, Button, Card, Checkbox, Col, Descriptions, Divider,
   Drawer, Dropdown, Empty, Form, Input, InputNumber, Layout, Menu, Modal,
   Progress, Row, Select, Space, Spin, Statistic, Switch, Table, Tabs, Tag,
   Typography, Upload, message,
 } from 'antd'
-import type { MenuProps, TableProps } from 'antd'
-import ReactECharts from 'echarts-for-react'
+import type { MenuProps } from 'antd'
 
 const { Header, Sider, Content } = Layout
 const { Title, Text, Paragraph } = Typography
@@ -43,16 +42,6 @@ const templateData = [
   { key:'industrial', name:'工业音频数据模板', scene:'工业音频质检', desc:'适用于设备声音、音频质检及语音转写。', modalities:['音频','文本'], fields:6, scope:'行业模板', icon:<AudioOutlined /> },
   { key:'generic', name:'通用多模态模板', scene:'通用', desc:'只包含平台公共字段，可按需扩展业务字段。', modalities:['图片','视频','音频','文本'], fields:4, scope:'系统模板', icon:<FileImageOutlined /> },
 ]
-const trendOption = {
-  tooltip:{trigger:'axis'}, legend:{data:['检索请求','写入请求'],bottom:0,textStyle:{color:'#7b8497'}},
-  grid:{left:12,right:16,top:18,bottom:42,containLabel:true},
-  xAxis:{type:'category',boundaryGap:false,data:['09:00','10:00','11:00','12:00','13:00','14:00','15:00','16:00'],axisLine:{lineStyle:{color:'#e8ebf2'}},axisLabel:{color:'#8b93a5'}},
-  yAxis:{type:'value',splitLine:{lineStyle:{color:'#eef0f5'}},axisLabel:{color:'#8b93a5'}},
-  series:[
-    {name:'检索请求',type:'line',smooth:true,symbol:'none',data:[120,180,160,240,210,310,280,360],lineStyle:{width:3,color:'#315efb'},areaStyle:{color:'rgba(49,94,251,.08)'}},
-    {name:'写入请求',type:'line',smooth:true,symbol:'none',data:[42,56,48,72,65,88,76,104],lineStyle:{width:2,color:'#18a87a'}},
-  ],
-}
 const menuItems: MenuProps['items'] = [
   {key:'assets',icon:<FileImageOutlined/>,label:'图片工作台'},
   {key:'overview',icon:<AppstoreOutlined/>,label:'平台总览'},
@@ -123,19 +112,6 @@ function DatasetDetail({dataset,onBack}:{dataset:Dataset;onBack:()=>void}) {
     {key:'audit',label:'操作记录',children:<Card title="数据集操作记录"><Table rowKey="key" dataSource={[{key:'1',action:'导入数据',operator:'李四',time:'2026-12-18 09:32',result:'成功'},{key:'2',action:'更新 Schema',operator:'张三',time:'2026-12-17 16:20',result:'成功'},{key:'3',action:'授权成员',operator:'张三',time:'2026-12-16 11:08',result:'成功'}]} columns={[{title:'操作',dataIndex:'action'},{title:'操作人',dataIndex:'operator'},{title:'时间',dataIndex:'time'},{title:'结果',dataIndex:'result',render:v=><Tag color="success">{v}</Tag>}]} /></Card>},
   ]
   return <><div className="detail-back"><Button type="link" onClick={onBack}>‹ 返回数据集列表</Button></div><div className="dataset-detail-head"><div><Space wrap><Title level={3} style={{margin:0}}>{dataset.name}</Title><StateTag status={dataset.status}/><Tag color="blue">{dataset.version}</Tag></Space><Text type="secondary">{dataset.key} · {dataset.scene} · Travel Intelligence</Text><div className="tag-row">{dataset.modality.map(m=><Tag key={m}>{m}</Tag>)}</div></div><Space><Button icon={<DownloadOutlined/>}>导出元数据</Button><Button>编辑数据集</Button><Dropdown menu={{items:[{key:'freeze',label:'冻结数据集'},{key:'archive',label:'归档'},{key:'delete',label:'删除数据集',danger:true}]}}><Button icon={<MoreOutlined/>}/></Dropdown></Space></div><Tabs activeKey={active} onChange={setActive} items={tabItems}/><Modal title="添加数据集成员" open={memberOpen} onCancel={()=>setMemberOpen(false)} onOk={()=>{setMemberOpen(false);message.success('已提交授权（原型）')}}><Form layout="vertical"><Form.Item label="用户 / 用户组 / 服务账号"><Select showSearch placeholder="选择成员" options={['王五','数据标注组','travel-search-api'].map(v=>({value:v,label:v}))}/></Form.Item><Form.Item label="角色"><Select defaultValue="Viewer" options={['Owner','Admin','Editor','Viewer','Searcher'].map(v=>({value:v,label:v}))}/></Form.Item><Form.Item label="数据访问范围"><Checkbox defaultChecked>允许检索</Checkbox> <Checkbox>允许下载原始文件</Checkbox></Form.Item></Form></Modal></>
-}
-function DatasetList({onOpen}:{onOpen:(d:Dataset)=>void}) {
- const cols:TableProps<Dataset>['columns']=[
-  {title:'数据集名称',dataIndex:'name',fixed:'left',width:190,render:(v:string,r:Dataset)=><a onClick={()=>onOpen(r)}><Text strong>{v}</Text></a>},
-  {title:'业务场景',dataIndex:'scene',width:130},
-  {title:'模态',dataIndex:'modality',width:140,render:(v:string[])=>v.map(x=><Tag key={x}>{x}</Tag>)},
-  {title:'记录数',dataIndex:'records',width:100},{title:'容量',dataIndex:'size',width:100},
-  {title:'分区数',dataIndex:'partitions',width:85},{title:'数据表',dataIndex:'tables',width:80},
-  {title:'创建人',dataIndex:'creator',width:90},{title:'负责人',dataIndex:'owner',width:90},
-  {title:'更新时间',dataIndex:'updated',width:150},{title:'状态',dataIndex:'status',width:90,render:(v:string)=><StateTag status={v}/>},
-  {title:'操作',fixed:'right',width:110,render:(_:unknown,r:Dataset)=><Space><Button type="link" onClick={()=>onOpen(r)}>详情</Button><Button type="text" icon={<MoreOutlined/>}/></Space>},
- ]
- return <Table rowKey="key" columns={cols} dataSource={datasets} scroll={{x:1400}}/>
 }
 function TemplatesPage({onImport}:{onImport:(key:string)=>void}) {
  return <><Heading title="导入模板" sub="通过模板复用业务字段、Schema 映射与多模态处理策略" extra={<Button type="primary" icon={<PlusOutlined/>}>新建模板</Button>}/><Alert type="info" showIcon message="模板定义外部数据如何映射到目标数据集 Schema；模板与 Dataset Schema 独立版本管理，模板可在多个数据集中复用。" className="demo-alert"/><Row gutter={[16,16]}>{templateData.map(t=><Col xs={24} md={12} xl={6} key={t.key}><Card className="template-card" actions={[<Button type="link" onClick={()=>onImport(t.key)}>使用模板</Button>,<Button type="link">查看配置</Button>]}><div className="template-icon">{t.icon}</div><Space><Title level={5} style={{margin:0}}>{t.name}</Title><Tag>{t.scope}</Tag></Space><Text type="secondary">{t.desc}</Text><Divider/><Space wrap>{t.modalities.map(m=><Tag key={m}>{m}</Tag>)}</Space><div className="template-meta"><Text type="secondary">{t.fields} 个业务字段</Text><Text type="secondary">{t.scene}</Text></div></Card></Col>)}</Row><Card title="模板设计原则" className="section-row"><Descriptions column={{xs:1,md:2}}><Descriptions.Item label="系统字段">asset_id、modality、created_at 等平台公共字段</Descriptions.Item><Descriptions.Item label="业务字段">region、season、weather 等场景自定义字段</Descriptions.Item><Descriptions.Item label="技术字段">embedding、model_version、frame_timestamp 等处理字段</Descriptions.Item><Descriptions.Item label="版本策略">模板发布新版本，不覆盖历史导入任务使用的模板版本</Descriptions.Item></Descriptions></Card></>
