@@ -183,6 +183,7 @@ def datasets(db=Depends(catalog)):
                 "INSERT OR REPLACE INTO dataset_stats(dataset_id,record_count,storage_bytes) VALUES(?,?,?)",
                 (item["id"], record_count, storage_bytes),
             )
+            db.commit()
         else:
             record_count, storage_bytes = stat["record_count"], stat["storage_bytes"]
         item["count"] = record_count
@@ -264,6 +265,7 @@ def ingest(
             updated_at=CURRENT_TIMESTAMP""",
             (images.name.removeprefix(TABLE_PREFIX), len(raw)),
         )
+        db.commit()
     return {"id": key, "duplicate": False}
 
 
