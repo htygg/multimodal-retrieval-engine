@@ -169,6 +169,18 @@ def test_dataset_lifecycle_and_image_tags(tmp_path, monkeypatch):
         assert blocked_upload.status_code == 409
         assert client.post(path + "/restore").status_code == 200
 
+        second_upload = client.post(
+            path + "/images",
+            files=picture("pink"),
+            data={"scene": "vehicle", "tags": '["car"]'},
+        )
+        second_id = second_upload.json()["id"]
+        batch_deleted = client.post(
+            path + "/images/batch-delete", json={"image_ids": [second_id]}
+        )
+        assert batch_deleted.status_code == 200
+        assert batch_deleted.json()["deleted"] == 1
+
         deleted_image = client.delete(path + "/images/" + image_id)
         assert deleted_image.status_code == 204
         assert client.get(path).json()["count"] == 0
