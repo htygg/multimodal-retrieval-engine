@@ -89,6 +89,9 @@ export default function Assets() {
         request<TagDef[]>(root + "/" + datasetId + "/tags"),
       ]);
       setInfo(meta); setImages(rows); setTagDefs(definitions);
+      request<SemanticStatus>(root + "/" + datasetId + "/semantic-index")
+        .then(setSemanticStatus)
+        .catch(() => setSemanticStatus(undefined));
       if (selected && !rows.some((row) => row.id === selected.id)) setSelected(undefined);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -363,7 +366,7 @@ export default function Assets() {
           )}
           {error && <Alert type="error" showIcon message={error} />}
           <Spin spinning={loading}>
-            {!images.length && !loading ? <Empty description={info?.count ? "没有符合条件的图片" : "当前数据集暂无图片，请先导入样本"} /> : (
+            {!images.length && !loading ? <Empty description={searchMode === "semantic" && !keyword && !reference ? "输入自然语言描述或上传参考图片开始语义检索" : info?.count ? "没有符合条件的图片" : "当前数据集暂无图片，请先导入样本"} /> : (
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(165px,1fr))", gap: 12 }}>
                 {images.map((item) => (
                   <div key={item.id} style={{ border: selected?.id === item.id ? "2px solid #1677ff" : "1px solid #f0f0f0", borderRadius: 9, overflow: "hidden", background: "#fff" }}>
