@@ -310,3 +310,23 @@ def test_semantic_image_index_and_text_search(tmp_path, monkeypatch):
         )
         assert filtered.status_code == 200, filtered.text
         assert filtered.json()[0]["caption"] == "blue pedestrian"
+
+        changed = client.patch(
+            path + "/images/" + red.json()["id"],
+            json={"caption": "red car updated"},
+        )
+        assert changed.status_code == 200, changed.text
+        stale = client.get(path + "/semantic-index")
+        assert stale.json()["needs_rebuild"] is True
+        blocked = client.post(
+            path + "/search", data={"mode": "semantic", "q": "find a car"}
+        )
+        assert blocked.status_code == 409
+
+        rebuilt_again = client.post(path + "/semantic-index/rebuild")
+        assert rebuilt_again.status_code == 200, rebuilt_again.text
+        refreshed = client.post(
+            path + "/search", data={"mode": "semantic", "q": "find a car"}
+        )
+        assert refreshed.status_code == 200
+        assert refreshed.json()[0]["caption"] == "red car updated"
