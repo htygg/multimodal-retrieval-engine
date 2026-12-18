@@ -639,7 +639,9 @@ def semantic_index_job(dataset_id: str, job_id: str, images=Depends(table), db=D
 
 
 @router.post("/{dataset_id}/semantic-index/jobs/{job_id}/cancel")
-def cancel_semantic_index_job(dataset_id: str, job_id: str, images=Depends(table), db=Depends(catalog)):
+def cancel_semantic_index_job(
+    dataset_id: str, job_id: str, images=Depends(table), db=Depends(catalog)
+):
     job = get_job(db, job_id)
     if job is None or job["dataset_id"] != dataset_id:
         raise HTTPException(404, "索引任务不存在")
@@ -647,7 +649,9 @@ def cancel_semantic_index_job(dataset_id: str, job_id: str, images=Depends(table
 
 
 @router.post("/{dataset_id}/semantic-index/jobs/{job_id}/retry")
-def retry_semantic_index_job(dataset_id: str, job_id: str, images=Depends(table), db=Depends(catalog)):
+def retry_semantic_index_job(
+    dataset_id: str, job_id: str, images=Depends(table), db=Depends(catalog)
+):
     job = get_job(db, job_id)
     if job is None or job["dataset_id"] != dataset_id:
         raise HTTPException(404, "索引任务不存在")
