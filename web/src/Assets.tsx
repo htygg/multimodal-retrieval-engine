@@ -12,10 +12,12 @@ import DatasetDetailDrawer from "./DatasetDetailDrawer";
 
 type Dataset = { id: string; project: string; name: string; description: string; owner?: string; count?: number; status?: string };
 type Info = { scenes: Record<string, number>; count: number; partition_count: number; version: number; table: string; feature_version: string; fields: Record<string, string> };
-type TagDef = { name: string; category: string; color: string; source: string };\ntype SemanticStatus = { enabled: boolean; configured: boolean; model?: string; dimension?: number; indexed_count: number; total_count: number; updated_at?: string; ready: boolean; needs_rebuild: boolean };
+type TagDef = { name: string; category: string; color: string; source: string };
+type SemanticStatus = { enabled: boolean; configured: boolean; model?: string; dimension?: number; indexed_count: number; total_count: number; updated_at?: string; ready: boolean; needs_rebuild: boolean };
 type Hit = {
   id: string; filename: string; scene: string; tags: string[]; caption: string;
-  width: number; height: number; similarity?: number; color_similarity?: number; spatial_similarity?: number;\n  semantic_score?: number; semantic_distance?: number; retrieval_mode?: string;
+  width: number; height: number; similarity?: number; color_similarity?: number; spatial_similarity?: number;
+  semantic_score?: number; semantic_distance?: number; retrieval_mode?: string;
 };
 const root = "/api/v1/datasets";
 
@@ -37,7 +39,9 @@ export default function Assets() {
   const [tagDefs, setTagDefs] = useState<TagDef[]>([]);
   const [scene, setScene] = useState("");
   const [tags, setTags] = useState<string[]>([]);
-  const [keyword, setKeyword] = useState("");\n  const [searchMode, setSearchMode] = useState<"legacy" | "semantic">("legacy");\n  const [semanticStatus, setSemanticStatus] = useState<SemanticStatus>();
+  const [keyword, setKeyword] = useState("");
+  const [searchMode, setSearchMode] = useState<"legacy" | "semantic">("legacy");
+  const [semanticStatus, setSemanticStatus] = useState<SemanticStatus>();
   const [reference, setReference] = useState<File>();
   const [referenceUrl, setReferenceUrl] = useState("");
   const [selected, setSelected] = useState<Hit>();
@@ -75,7 +79,8 @@ export default function Assets() {
     const body = new FormData();
     body.set("scene", scene);
     body.set("q", keyword);
-    body.set("tags", tags.join(","));\n    body.set("mode", searchMode);
+    body.set("tags", tags.join(","));
+    body.set("mode", searchMode);
     if (reference) body.set("file", reference);
     try {
       const [meta, rows, definitions] = await Promise.all([
@@ -94,7 +99,14 @@ export default function Assets() {
   useEffect(() => {
     if (!datasetId) return;
     void loadWorkspace();
-  }, [datasetId, scene, tags.join("|"), keyword, reference, searchMode]);\n\n  useEffect(() => {\n    if (!datasetId) { setSemanticStatus(undefined); return; }\n    request<SemanticStatus>(root + "/" + datasetId + "/semantic-index")\n      .then(setSemanticStatus)\n      .catch(() => setSemanticStatus(undefined));\n  }, [datasetId]);
+  }, [datasetId, scene, tags.join("|"), keyword, reference, searchMode]);
+
+  useEffect(() => {
+    if (!datasetId) { setSemanticStatus(undefined); return; }
+    request<SemanticStatus>(root + "/" + datasetId + "/semantic-index")
+      .then(setSemanticStatus)
+      .catch(() => setSemanticStatus(undefined));
+  }, [datasetId]);
 
   useEffect(() => {
     if (!reference) { setReferenceUrl(""); return; }
