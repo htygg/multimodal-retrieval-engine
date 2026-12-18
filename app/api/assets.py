@@ -519,7 +519,7 @@ def search(
         selected_tags = [tag.strip() for tag in tags.split(",") if tag.strip()]
         for tag in selected_tags[:10]:
             safe_tag = tag.replace("'", "''")
-            filters.append(f"list_contains(tags, '{safe_tag}')")
+            filters.append(f"array_has(tags, '{safe_tag}')")
     if filters:
         query = query.where(" AND ".join(filters))
 
