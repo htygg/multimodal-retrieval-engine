@@ -17,6 +17,9 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.config import get_settings
 from app.services.embeddings import EmbeddingProviderError, get_embedding_provider
+from app.services.index_jobs import (
+    create_job, ensure_job_schema, get_job, list_jobs, request_cancel, retry_job,
+)
 from app.storage.semantic_store import rebuild_semantic_table, semantic_table_name
 
 router = APIRouter(prefix="/datasets", tags=["Image datasets"])
@@ -111,6 +114,7 @@ def catalog():
             updated_at TEXT DEFAULT CURRENT_TIMESTAMP)"""
         )
         _ensure_column(db, "semantic_indexes", "is_stale", "INTEGER NOT NULL DEFAULT 0")
+        ensure_job_schema(db)
         stat_columns = {row["name"] for row in db.execute("PRAGMA table_info(dataset_stats)")}
         if "scene_counts_json" not in stat_columns:
             db.execute(
@@ -590,10 +594,10 @@ def semantic_index_status(
     }
 
 
-@router.post("/{dataset_id}/semantic-index/rebuild")
+@router.post("/{dataset_id}/semantic-index/rebuild", status_code=202)
 def rebuild_dataset_semantic_index(
     dataset_id: str,
-    batch_size: int = Query(5, ge=1, le=5),
+    batch_size: int = Query(16, ge=1, le=64),
     images=Depends(table),
     db=Depends(catalog),
 ):
@@ -605,77 +609,53 @@ def rebuild_dataset_semantic_index(
             "语义 Embedding Provider 未配置。请配置 SEMANTIC_EMBEDDING_ENABLED、"
             "SEMANTIC_EMBEDDING_API_KEY 等环境变量。",
         )
-
-    source_columns = ["id", "filename", "scene", "tags", "caption", "width", "height", "original"]
-    total_count = images.count_rows()
-    source_version = images.version
-
-    def semantic_batches():
-        for start in range(0, total_count, batch_size):
-            source_rows = (
-                images.search()
-                .select(source_columns)
-                .offset(start)
-                .limit(batch_size)
-                .to_list()
-            )
-            payload = [_embedding_image(row["original"]) for row in source_rows]
-            vectors = provider.embed_images(payload)
-            if len(vectors) != len(source_rows):
-                raise EmbeddingProviderError("Embedding 返回向量数量与图片数量不一致")
-            batch_rows = []
-            for source, vector in zip(source_rows, vectors, strict=True):
-                if len(vector) != provider.dimension:
-                    raise EmbeddingProviderError("Embedding 向量维度与配置不一致")
-                batch_rows.append({
-                    "id": source["id"],
-                    "vector": vector,
-                    "filename": source["filename"] or "",
-                    "scene": source["scene"] or "",
-                    "tags": source["tags"] or [],
-                    "caption": source["caption"] or "",
-                    "width": source["width"],
-                    "height": source["height"],
-                })
-            yield batch_rows
-
-    table_name = semantic_table_name(dataset_id, provider.model, provider.dimension)
-    try:
-        indexed = rebuild_semantic_table(
-            str(Path(get_settings().asset_root) / "images"),
-            table_name,
-            provider.dimension,
-            semantic_batches(),
-        )
-    except EmbeddingProviderError as exc:
-        raise HTTPException(502, f"语义向量生成失败：{exc}") from exc
-    except Exception as exc:
-        raise HTTPException(500, f"语义索引写入失败：{exc}") from exc
-
-    is_stale = images.version != source_version
-    previous = db.execute(
-        "SELECT table_name FROM semantic_indexes WHERE dataset_id=?", (dataset_id,)
-    ).fetchone()
-    db.execute(
-        """INSERT INTO semantic_indexes(
-            dataset_id,model,dimension,table_name,indexed_count,is_stale
-        ) VALUES(?,?,?,?,?,?)
-        ON CONFLICT(dataset_id) DO UPDATE SET
-            model=excluded.model, dimension=excluded.dimension,
-            table_name=excluded.table_name, indexed_count=excluded.indexed_count,
-            is_stale=excluded.is_stale, updated_at=CURRENT_TIMESTAMP""",
-        (dataset_id, provider.model, provider.dimension, table_name, indexed, int(is_stale)),
+    result = create_job(
+        db, dataset_id=dataset_id, model=provider.model, dimension=provider.dimension,
+        total_count=images.count_rows(), source_version=images.version, batch_size=batch_size,
     )
-    db.commit()
-    if previous and previous["table_name"] != table_name:
-        storage().drop_table(previous["table_name"], ignore_missing=True)
+    job = result["job"]
     return {
-        "dataset_id": dataset_id,
-        "model": provider.model,
-        "dimension": provider.dimension,
-        "indexed_count": indexed,
-        "status": "stale" if is_stale else "ready",
+        "job_id": job["id"], "dataset_id": dataset_id, "status": job["status"],
+        "created": result["created"], "total_count": job["total_count"],
+        "processed_count": job["processed_count"],
+        "message": "索引任务已提交" if result["created"] else "该数据集已有运行中的索引任务",
     }
+
+
+@router.get("/{dataset_id}/semantic-index/jobs")
+def semantic_index_jobs(
+    dataset_id: str, limit: int = Query(20, ge=1, le=100),
+    images=Depends(table), db=Depends(catalog),
+):
+    return list_jobs(db, dataset_id, limit)
+
+
+@router.get("/{dataset_id}/semantic-index/jobs/{job_id}")
+def semantic_index_job(dataset_id: str, job_id: str, images=Depends(table), db=Depends(catalog)):
+    job = get_job(db, job_id)
+    if job is None or job["dataset_id"] != dataset_id:
+        raise HTTPException(404, "索引任务不存在")
+    return job
+
+
+@router.post("/{dataset_id}/semantic-index/jobs/{job_id}/cancel")
+def cancel_semantic_index_job(dataset_id: str, job_id: str, images=Depends(table), db=Depends(catalog)):
+    job = get_job(db, job_id)
+    if job is None or job["dataset_id"] != dataset_id:
+        raise HTTPException(404, "索引任务不存在")
+    return request_cancel(db, job_id)
+
+
+@router.post("/{dataset_id}/semantic-index/jobs/{job_id}/retry")
+def retry_semantic_index_job(dataset_id: str, job_id: str, images=Depends(table), db=Depends(catalog)):
+    job = get_job(db, job_id)
+    if job is None or job["dataset_id"] != dataset_id:
+        raise HTTPException(404, "索引任务不存在")
+    result = retry_job(db, job_id)
+    if result and result.get("error"):
+        raise HTTPException(409, result["error"])
+    return result
+
 
 @router.post("/{dataset_id}/search")
 def search(
