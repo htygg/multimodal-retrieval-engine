@@ -18,9 +18,13 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.core.config import get_settings
 from app.services.embeddings import EmbeddingProviderError, get_embedding_provider
 from app.services.index_jobs import (
-    create_job, ensure_job_schema, get_job, list_jobs, request_cancel, retry_job,
+    create_job,
+    ensure_job_schema,
+    get_job,
+    list_jobs,
+    request_cancel,
+    retry_job,
 )
-from app.storage.semantic_store import rebuild_semantic_table, semantic_table_name
 
 router = APIRouter(prefix="/datasets", tags=["Image datasets"])
 write_lock = Lock()
