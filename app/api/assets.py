@@ -675,11 +675,11 @@ def search(
     db=Depends(catalog),
 ):
     if mode == "semantic":
+        if not file and not q.strip():
+            return []
         provider = get_embedding_provider()
         if provider is None:
             raise HTTPException(503, "语义检索未配置 Embedding Provider")
-        if not file and not q.strip():
-            return []
         index = db.execute(
             "SELECT model,dimension,table_name,indexed_count,is_stale FROM semantic_indexes "
             "WHERE dataset_id=?",
