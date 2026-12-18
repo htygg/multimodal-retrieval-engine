@@ -84,7 +84,7 @@ def catalog():
         )
         _ensure_column(db, "datasets", "owner", "TEXT NOT NULL DEFAULT ''")
         _ensure_column(db, "datasets", "status", "TEXT NOT NULL DEFAULT 'active'")
-        _ensure_column(db, "datasets", "updated", "TEXT DEFAULT CURRENT_TIMESTAMP")
+        _ensure_column(db, "datasets", "updated", "TEXT")
         db.execute(
             """CREATE TABLE IF NOT EXISTS dataset_tags(
             dataset_id TEXT NOT NULL, name TEXT NOT NULL, category TEXT NOT NULL DEFAULT '',
@@ -266,7 +266,103 @@ def create(data: Dataset, db=Depends(catalog)):
             _dataset_table(key)
     except sqlite3.IntegrityError as exc:
         raise HTTPException(409, "同一项目下数据集名称已存在") from exc
-    return {"id": key, **data.model_dump()}
+    return {"id": key, **data.model_dump(), "status": "active"}
+
+
+@router.patch("/{dataset_id}")
+def update_dataset(dataset_id: str, data: DatasetUpdate, db=Depends(catalog)):
+    current = db.execute(
+        "SELECT * FROM datasets WHERE id=? AND status != 'deleted'", (dataset_id,)
+    ).fetchone()
+    if current is None:
+        raise HTTPException(404, "数据集不存在")
+    values = {key: value for key, value in data.model_dump(exclude_unset=True).items() if value is not None}
+    if not values:
+        return dict(current)
+    assignments = ", ".join(f"{key}=?" for key in values)
+    try:
+        db.execute(
+            f"UPDATE datasets SET {assignments}, updated=CURRENT_TIMESTAMP WHERE id=?",
+            (*values.values(), dataset_id),
+        )
+        db.commit()
+    except sqlite3.IntegrityError as exc:
+        raise HTTPException(409, "同一项目下数据集名称已存在") from exc
+    return dict(db.execute("SELECT * FROM datasets WHERE id=?", (dataset_id,)).fetchone())
+
+
+@router.delete("/{dataset_id}", status_code=204)
+def delete_dataset(dataset_id: str, db=Depends(catalog)):
+    row = db.execute(
+        "SELECT id FROM datasets WHERE id=? AND status != 'deleted'", (dataset_id,)
+    ).fetchone()
+    if row is None:
+        raise HTTPException(404, "数据集不存在")
+    images = _dataset_table(dataset_id)
+    table_name = images.name
+    db.execute(
+        "UPDATE datasets SET status='deleting', updated=CURRENT_TIMESTAMP WHERE id=?",
+        (dataset_id,),
+    )
+    db.commit()
+    storage().drop_table(table_name, ignore_missing=True)
+    db.execute("DELETE FROM dataset_tags WHERE dataset_id=?", (dataset_id,))
+    db.execute("DELETE FROM dataset_stats WHERE dataset_id=?", (dataset_id,))
+    db.execute("DELETE FROM datasets WHERE id=?", (dataset_id,))
+    db.commit()
+    return Response(status_code=204)
+
+
+@router.post("/{dataset_id}/archive")
+def archive_dataset(dataset_id: str, db=Depends(catalog)):
+    result = db.execute(
+        "UPDATE datasets SET status='archived', updated=CURRENT_TIMESTAMP WHERE id=? AND status='active'",
+        (dataset_id,),
+    )
+    db.commit()
+    if result.rowcount == 0:
+        raise HTTPException(404, "可归档的数据集不存在")
+    return {"id": dataset_id, "status": "archived"}
+
+
+@router.post("/{dataset_id}/restore")
+def restore_dataset(dataset_id: str, db=Depends(catalog)):
+    result = db.execute(
+        "UPDATE datasets SET status='active', updated=CURRENT_TIMESTAMP WHERE id=? AND status='archived'",
+        (dataset_id,),
+    )
+    db.commit()
+    if result.rowcount == 0:
+        raise HTTPException(404, "可恢复的数据集不存在")
+    return {"id": dataset_id, "status": "active"}
+
+
+@router.get("/{dataset_id}/tags")
+def list_tags(dataset_id: str, db=Depends(catalog), images=Depends(table)):
+    rows = db.execute(
+        "SELECT name,category,color,source FROM dataset_tags WHERE dataset_id=? ORDER BY category,name",
+        (dataset_id,),
+    ).fetchall()
+    return [dict(row) for row in rows]
+
+
+@router.post("/{dataset_id}/tags", status_code=201)
+def create_tag(dataset_id: str, data: dict, db=Depends(catalog), images=Depends(table)):
+    name = str(data.get("name", "")).strip()
+    if not name or len(name) > 64:
+        raise HTTPException(422, "标签名称不能为空且不能超过 64 个字符")
+    category = str(data.get("category", "")).strip()[:64]
+    color = str(data.get("color", "blue")).strip()[:24]
+    db.execute(
+        "INSERT OR IGNORE INTO dataset_tags(dataset_id,name,category,color,source) VALUES(?,?,?,?,?)",
+        (dataset_id, name, category, color, "manual"),
+    )
+    db.commit()
+    row = db.execute(
+        "SELECT name,category,color,source FROM dataset_tags WHERE dataset_id=? AND name=?",
+        (dataset_id, name),
+    ).fetchone()
+    return dict(row)
 
 
 def decode(file):
