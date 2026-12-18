@@ -672,8 +672,7 @@ def _refresh_stats(images, dataset_id: str, db, storage_delta: int = 0):
         all_rows = images.search().select(["original"]).limit(None).to_list()
         storage_bytes = sum(len(row["original"] or b"") for row in all_rows)
     else:
-        storage_bytes = stat["storage_bytes"]
-    storage_bytes = max(0, storage_bytes + storage_delta)
+        storage_bytes = max(0, stat["storage_bytes"] + storage_delta)
     db.execute(
         """INSERT INTO dataset_stats(dataset_id,record_count,storage_bytes,scene_counts_json)
         VALUES(?,?,?,?) ON CONFLICT(dataset_id) DO UPDATE SET
