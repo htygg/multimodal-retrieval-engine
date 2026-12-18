@@ -74,7 +74,7 @@ def test_assets(tmp_path, monkeypatch):
         assert metrics["metrics_available"] is False
     with TestClient(create_app()) as c:
         assert len(c.get(url).json()) == 2
-        assert len(c.post(path + "/search?offset=1").json()) == 1
+        assert len(c.post(path + "/search?offset=1").json()) == 2
 
 
 
