@@ -2,7 +2,7 @@
 
 基于 **LanceDB SDK + FastAPI** 构建的企业级多模态数据管理与检索服务。
 
-> 本项目目标是逐步建设对标 LanceDB Enterprise 的企业级服务能力。当前仓库包含 FastAPI 基础检索 API 和 React 管理控制台原型；数据集业务管理、导入模板、RBAC、质量治理等页面目前主要用于产品交互验证，不能视为已完成的后端能力。
+> 本项目目标是逐步建设对标 LanceDB Enterprise 的企业级服务能力。当前仓库包含图片工作台、FastAPI 基础检索 API 和 React 管理控制台原型；数据集业务管理、导入模板、RBAC、质量治理等页面目前主要用于产品交互验证，不能视为已完成的后端能力。
 
 ## 产品文档
 
@@ -49,7 +49,15 @@ Dataset 是平台管理的逻辑资产，不等同于单个 LanceDB Table。一�
 - 导入任务与任务中心：统一查看导入、数据处理、索引构建任务。
 - 检索实验室、检索历史、索引管理、模型目录、服务与 API、租户权限、运维监控入口。
 
-**当前页面使用演示数据，按钮与表单为交互原型，不代表真实后端操作已实现。** 当前 FastAPI 后端仍以基础 Collection 与向量写入/检索 API 为主。
+## 图片工作台（本地开发版）
+
+启动后默认打开图片工作台。其他页面使用演示数据，与工作台相互独立。
+
+1. 新建数据集，输入项目名和数据集名。项目名用于分组，同项目内数据集名唯一。
+2. 导入 JPEG、PNG 或 WebP 图片，填写场景和可选描述。每张最多 10 MB、2400 万像素。按文件内容在数据集内去重。浏览器逐张提交，完成后显示导入结果。
+3. 按场景筛选，用文件名、描述或场景关键词查询，点击缩略图预览原图。参考图检索使用 8×8 RGB 向量和 L2 距离，适合颜色与构图相近的图片，暂不支持语义检索。
+
+仅限可信本地环境，使用单进程 FastAPI。默认在 `./data/assets`（环境变量 `ASSET_ROOT`）保存 SQLite 目录和 LanceDB 图片表，包括原图及缩略图。每个数据集使用一张固定结构的图片表。版本号为物理表版本。尚无身份认证、项目授权和快照恢复，勿直接对外开放或导入敏感数据。
 
 ## 本地启动
 
@@ -68,20 +76,23 @@ uvicorn app.main:app --reload
 ```bash
 cd web
 npm install
-npm run dev
+npm run dev -- --host 127.0.0.1
 ```
 
-访问 http://localhost:5173；后端 API 文档为 http://localhost:8000/docs。
+访问 http://127.0.0.1:5173；后端 API 文档为 http://localhost:8000/docs。
 
 ## 当前后端 API 基础
 
 - `GET /api/v1/health`
+- `GET /api/v1/datasets`、`POST /api/v1/datasets`、`GET /api/v1/datasets/{id}`
+- `POST /api/v1/datasets/{id}/images`、`GET /api/v1/datasets/{id}/images/{key}`
+- `POST /api/v1/datasets/{id}/search`
 - `GET /api/v1/collections`
 - `POST /api/v1/collections/{name}`
 - `POST /api/v1/collections/{name}/records`
 - `POST /api/v1/search`
 
-当前检索 API 以调用方预先计算的向量为主。Dataset、模板、权限、质量、版本等业务对象尚需在平台元数据库和服务层实现。
+Collection 接口使用调用方预先计算的向量。模板、权限、质量、版本等业务对象尚需在平台元数据库和服务层实现。
 
 ## 开发与测试
 

@@ -1,9 +1,10 @@
+import Assets from './Assets'
 import { useMemo, useState } from 'react'
 import {
   AppstoreOutlined, ApiOutlined, BarChartOutlined, CloudUploadOutlined,
   DatabaseOutlined, DeploymentUnitOutlined, FileSearchOutlined,
   MenuFoldOutlined, MenuUnfoldOutlined,
-  SearchOutlined, SettingOutlined, ShieldCheckOutlined, TeamOutlined,
+  SearchOutlined, SettingOutlined, TeamOutlined,
   PlusOutlined, MoreOutlined, EditOutlined,
   EnvironmentOutlined, FileImageOutlined, AudioOutlined, VideoCameraOutlined,
   TableOutlined, FilterOutlined, DownloadOutlined,
@@ -20,7 +21,7 @@ import ReactECharts from 'echarts-for-react'
 const { Header, Sider, Content } = Layout
 const { Title, Text, Paragraph } = Typography
 
-type PageKey = 'overview' | 'projects' | 'datasets' | 'templates' | 'ingestion' | 'tasks' | 'indexes' | 'playground' | 'history' | 'models' | 'apis' | 'tenants' | 'monitoring'
+type PageKey = 'assets' | 'overview' | 'projects' | 'datasets' | 'templates' | 'ingestion' | 'tasks' | 'indexes' | 'playground' | 'history' | 'models' | 'apis' | 'tenants' | 'monitoring'
 type Dataset = { key: string; name: string; scene: string; modality: string[]; records: string; size: string; partitions: number; tables: number; creator: string; owner: string; updated: string; status: string; version: string }
 const datasets: Dataset[] = [
   { key:'ds-001', name:'outdoor_travel', scene:'户外旅行', modality:['图片','视频','文本'], records:'128.6 万', size:'2.8 TB', partitions:36, tables:5, creator:'张三', owner:'李四', updated:'2026-12-18 09:32', status:'可用', version:'V1.3' },
@@ -52,6 +53,7 @@ const trendOption = {
   ],
 }
 const menuItems: MenuProps['items'] = [
+  {key:'assets',icon:<FileImageOutlined/>,label:'图片工作台'},
   {key:'overview',icon:<AppstoreOutlined/>,label:'平台总览'},
   {key:'projects',icon:<TeamOutlined/>,label:'项目管理'},
   {type:'group',label:'数据资产',children:[
@@ -183,18 +185,18 @@ function ModelCatalog() {
  const data=[{key:'1',name:'Qwen-VL Embedding',task:'图文向量化',modality:'图片 / 文本',provider:'内部模型服务',version:'V2.1',status:'可用'},{key:'2',name:'Whisper Large',task:'语音识别 ASR',modality:'音频',provider:'模型服务',version:'V3',status:'可用'},{key:'3',name:'OCR Engine',task:'文字识别',modality:'图片 / 文档',provider:'模型服务',version:'V1.8',status:'可用'},{key:'4',name:'Video VLM',task:'视频内容理解',modality:'视频',provider:'外部 API',version:'V1.0',status:'待配置'}]
  return <><Heading title="模型目录" sub="登记多模态数据处理与检索所使用的模型、版本和服务端点" extra={<Button type="primary" icon={<PlusOutlined/>}>登记模型</Button>}/><Alert type="info" showIcon message="模型目录负责模型元信息和服务引用；模型部署、推理运行与资源调度由模型服务平台承载。" className="demo-alert"/><Card><Table rowKey="key" dataSource={data} columns={[{title:'模型名称',dataIndex:'name',render:v=><Text strong>{v}</Text>},{title:'模型任务',dataIndex:'task'},{title:'支持模态',dataIndex:'modality'},{title:'服务来源',dataIndex:'provider'},{title:'版本',dataIndex:'version'},{title:'状态',dataIndex:'status',render:v=><Tag color={v==='可用'?'success':'default'}>{v}</Tag>},{title:'操作',render:()=> <Button type="link">查看配置</Button>}]} /></Card></>
 }
-\nfunction AdminPage({page}:{page:'apis'|'tenants'|'monitoring'}) {
+function AdminPage({page}:{page:'apis'|'tenants'|'monitoring'}) {
  const c={apis:['服务与 API','管理服务端点、API Key 和调用情况'],tenants:['租户与权限','管理租户、工作空间、项目和访问控制'],monitoring:['运维监控','服务健康、请求性能、任务状态和运行日志']}[page]
  return <><Heading title={c[0]} sub={c[1]} extra={<Tag color="warning">规划中</Tag>}/><Alert type="info" showIcon message="该模块当前为页面框架，真实管理接口和权限模型尚未接入。"/><Card className="section-row"><Empty description="暂无可展示的真实数据"/></Card></>
 }
 export default function App() {
- const [page,setPage]=useState<PageKey>('overview')
+ const [page,setPage]=useState<PageKey>('assets')
  const [collapsed,setCollapsed]=useState(false)
  const [selected,setSelected]=useState<Dataset|null>(null)
  const [drawer,setDrawer]=useState(false)
  const [template,setTemplate]=useState('outdoor')
- const title=useMemo(()=>({overview:'平台总览',projects:'项目管理',datasets:'数据集管理',templates:'导入模板',ingestion:'导入任务',tasks:'任务中心',indexes:'索引管理',playground:'检索实验室',history:'检索历史',models:'模型目录',apis:'服务与 API',tenants:'租户与权限',monitoring:'运维监控'}[page]),[page])
+ const title=useMemo(()=>({assets:'图片工作台',overview:'平台总览',projects:'项目管理',datasets:'数据集管理',templates:'导入模板',ingestion:'导入任务',tasks:'任务中心',indexes:'索引管理',playground:'检索实验室',history:'检索历史',models:'模型目录',apis:'服务与 API',tenants:'租户与权限',monitoring:'运维监控'}[page]),[page])
  const startImport=(key:string)=>{setTemplate(key);setDrawer(true)}
- const content=selected?<DatasetDetail dataset={selected} onBack={()=>setSelected(null)}/>:page==='overview'?<Overview/>:page==='projects'?<ProjectsPage/>:page==='tasks'?<TaskCenter/>:page==='history'?<SearchHistory/>:page==='models'?<ModelCatalog/>:page==='datasets'?<DatasetsPage onOpen={setSelected}/>:page==='templates'?<TemplatesPage onImport={startImport}/>:page==='ingestion'?<IngestionPage onCreate={()=>startImport('outdoor')}/>:page==='indexes'?<Indexes/>:page==='playground'?<Playground/>:<AdminPage page={page as 'apis'|'tenants'|'monitoring'}/>
- return <Layout className="app-shell"><Sider trigger={null} collapsible collapsed={collapsed} width={248} className="side-nav"><div className="brand"><div className="brand-mark"><SearchOutlined/></div>{!collapsed&&<div><div className="brand-name">MRE Console</div><div className="brand-caption">多模态检索引擎</div></div>}</div><Menu theme="light" mode="inline" selectedKeys={[selected?'datasets':page]} items={menuItems} onClick={({key})=>{setSelected(null);setPage(key as PageKey)}} className="main-menu"/>{!collapsed&&<div className="sider-bottom"><div className="engine-status"><Badge status="success"/>引擎服务状态正常</div><Text type="secondary">版本 0.2.0 · 产品原型</Text></div>}</Sider><Layout><Header className="top-header"><Space><Button type="text" icon={collapsed?<MenuUnfoldOutlined/>:<MenuFoldOutlined/>} onClick={()=>setCollapsed(!collapsed)}/><Text type="secondary">控制台</Text><Text type="secondary">/</Text><Text strong>{selected?'数据集详情':title}</Text></Space><Space><Tag color="blue">开发环境</Tag><Avatar size="small" style={{background:'#e8edff',color:'#315efb'}}>A</Avatar><Text>管理员</Text><Button type="text" icon={<SettingOutlined/>}/></Space></Header><Content className="main-content">{content}<div className="footer-note">多模态检索引擎 · LanceDB + FastAPI</div></Content></Layout><ImportDrawer key={template} open={drawer} template={template} onClose={()=>setDrawer(false)}/></Layout>
+ const content=page==='assets'?<Assets/>:selected?<DatasetDetail dataset={selected} onBack={()=>setSelected(null)}/>:page==='overview'?<Overview/>:page==='projects'?<ProjectsPage/>:page==='tasks'?<TaskCenter/>:page==='history'?<SearchHistory/>:page==='models'?<ModelCatalog/>:page==='datasets'?<DatasetsPage onOpen={setSelected}/>:page==='templates'?<TemplatesPage onImport={startImport}/>:page==='ingestion'?<IngestionPage onCreate={()=>startImport('outdoor')}/>:page==='indexes'?<Indexes/>:page==='playground'?<Playground/>:<AdminPage page={page as 'apis'|'tenants'|'monitoring'}/>
+ return <Layout className="app-shell"><Sider trigger={null} collapsible collapsed={collapsed} width={248} className="side-nav"><div className="brand"><div className="brand-mark"><SearchOutlined/></div>{!collapsed&&<div><div className="brand-name">MRE Console</div><div className="brand-caption">多模态检索引擎</div></div>}</div><Menu theme="light" mode="inline" selectedKeys={[selected?'datasets':page]} items={menuItems} onClick={({key})=>{setSelected(null);setPage(key as PageKey)}} className="main-menu"/>{!collapsed&&<div className="sider-bottom"><div className="engine-status">其他页面为演示数据</div><Text type="secondary">图片工作台已接入 API</Text></div>}</Sider><Layout><Header className="top-header"><Space><Button type="text" icon={collapsed?<MenuUnfoldOutlined/>:<MenuFoldOutlined/>} onClick={()=>setCollapsed(!collapsed)}/><Text type="secondary">控制台</Text><Text type="secondary">/</Text><Text strong>{selected?'数据集详情':title}</Text></Space><Space><Tag color="blue">开发环境</Tag><Avatar size="small" style={{background:'#e8edff',color:'#315efb'}}>A</Avatar><Text>管理员</Text><Button type="text" icon={<SettingOutlined/>}/></Space></Header><Content className="main-content">{content}<div className="footer-note">多模态检索引擎 · LanceDB + FastAPI</div></Content></Layout><ImportDrawer key={template} open={drawer} template={template} onClose={()=>setDrawer(false)}/></Layout>
 }
