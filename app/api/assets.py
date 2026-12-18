@@ -1,4 +1,5 @@
 import hashlib
+import json
 import math
 import sqlite3
 from collections import Counter
@@ -58,8 +59,14 @@ def catalog():
         db.execute(
             """CREATE TABLE IF NOT EXISTS dataset_stats(
             dataset_id TEXT PRIMARY KEY, record_count INTEGER NOT NULL,
-            storage_bytes INTEGER NOT NULL, updated_at TEXT DEFAULT CURRENT_TIMESTAMP)"""
+            storage_bytes INTEGER NOT NULL, scene_counts_json TEXT NOT NULL DEFAULT '{}',
+            updated_at TEXT DEFAULT CURRENT_TIMESTAMP)"""
         )
+        stat_columns = {row["name"] for row in db.execute("PRAGMA table_info(dataset_stats)")}
+        if "scene_counts_json" not in stat_columns:
+            db.execute(
+                "ALTER TABLE dataset_stats ADD COLUMN scene_counts_json TEXT NOT NULL DEFAULT '{}'"
+            )
         yield db
 
 
@@ -168,24 +175,30 @@ def datasets(db=Depends(catalog)):
     for row in db.execute("SELECT * FROM datasets ORDER BY rowid DESC"):
         item = dict(row)
         images = _dataset_table(item["id"])
-        scene_values = images.search().select(["scene"]).limit(None).to_arrow()["scene"].to_pylist()
-        scenes = Counter(scene_values)
         stat = db.execute(
-            "SELECT record_count, storage_bytes FROM dataset_stats WHERE dataset_id=?",
+            """SELECT record_count, storage_bytes, scene_counts_json
+            FROM dataset_stats WHERE dataset_id=?""",
             (item["id"],),
         ).fetchone()
-        if stat is None:
-            # One-time backfill for datasets created before dataset_stats existed.
-            originals = images.search().select(["original"]).limit(None).to_arrow()["original"].to_pylist()
+        if stat is None or stat["scene_counts_json"] == "{}":
+            # One-time backfill for datasets created before aggregate statistics existed.
+            rows = images.search().select(["scene", "original"]).limit(None).to_arrow()
+            scenes = Counter(rows["scene"].to_pylist())
             record_count = images.count_rows()
-            storage_bytes = sum(len(value) for value in originals if value)
+            storage_bytes = sum(len(value) for value in rows["original"].to_pylist() if value)
             db.execute(
-                "INSERT OR REPLACE INTO dataset_stats(dataset_id,record_count,storage_bytes) VALUES(?,?,?)",
-                (item["id"], record_count, storage_bytes),
+                """INSERT INTO dataset_stats(
+                dataset_id,record_count,storage_bytes,scene_counts_json)
+                VALUES(?,?,?,?) ON CONFLICT(dataset_id) DO UPDATE SET
+                record_count=excluded.record_count, storage_bytes=excluded.storage_bytes,
+                scene_counts_json=excluded.scene_counts_json, updated_at=CURRENT_TIMESTAMP""",
+                (item["id"], record_count, storage_bytes, json.dumps(scenes, ensure_ascii=False)),
             )
             db.commit()
         else:
-            record_count, storage_bytes = stat["record_count"], stat["storage_bytes"]
+            record_count = stat["record_count"]
+            storage_bytes = stat["storage_bytes"]
+            scenes = Counter(json.loads(stat["scene_counts_json"]))
         item["count"] = record_count
         item["partition_count"] = len(scenes)
         item["table_count"] = 1
@@ -258,12 +271,19 @@ def ingest(
         if images.count_rows(f"id = '{key}'"):
             return {"id": key, "duplicate": True}
         images.add([row])
+        dataset_id = images.name.removeprefix(TABLE_PREFIX)
+        stat = db.execute(
+            "SELECT scene_counts_json FROM dataset_stats WHERE dataset_id=?", (dataset_id,)
+        ).fetchone()
+        scene_counts = Counter(json.loads(stat["scene_counts_json"])) if stat else Counter()
+        scene_counts[scene.strip()] += 1
         db.execute(
-            """INSERT INTO dataset_stats(dataset_id,record_count,storage_bytes)
-            VALUES(?,1,?) ON CONFLICT(dataset_id) DO UPDATE SET
+            """INSERT INTO dataset_stats(
+            dataset_id,record_count,storage_bytes,scene_counts_json)
+            VALUES(?,1,?,?) ON CONFLICT(dataset_id) DO UPDATE SET
             record_count=record_count+1, storage_bytes=storage_bytes+excluded.storage_bytes,
-            updated_at=CURRENT_TIMESTAMP""",
-            (images.name.removeprefix(TABLE_PREFIX), len(raw)),
+            scene_counts_json=excluded.scene_counts_json, updated_at=CURRENT_TIMESTAMP""",
+            (dataset_id, len(raw), json.dumps(scene_counts, ensure_ascii=False)),
         )
         db.commit()
     return {"id": key, "duplicate": False}
