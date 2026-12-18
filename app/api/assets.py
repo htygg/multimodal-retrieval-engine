@@ -678,9 +678,9 @@ def search(
         if provider is None:
             raise HTTPException(503, "语义检索未配置 Embedding Provider")
         if not file and not q.strip():
-            raise HTTPException(422, "语义检索需要输入文字或上传参考图片")
+            return []
         index = db.execute(
-            "SELECT model,dimension,table_name,indexed_count FROM semantic_indexes "
+            "SELECT model,dimension,table_name,indexed_count,is_stale FROM semantic_indexes "
             "WHERE dataset_id=?",
             (dataset_id or images.name.removeprefix(TABLE_PREFIX),),
         ).fetchone()
@@ -688,6 +688,8 @@ def search(
             raise HTTPException(409, "当前数据集尚未构建语义索引，请先构建语义索引")
         if index["model"] != provider.model or index["dimension"] != provider.dimension:
             raise HTTPException(409, "当前 Embedding 模型配置与索引不一致，请重新构建语义索引")
+        if index["is_stale"] or index["indexed_count"] != images.count_rows():
+            raise HTTPException(409, "数据集内容已变化或索引不完整，请先重建语义索引")
         try:
             if file:
                 raw, _, _ = decode(file)
