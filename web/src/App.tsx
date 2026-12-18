@@ -1,15 +1,19 @@
 import { useMemo, useState } from 'react'
 import {
-  ApiOutlined, AppstoreOutlined, BarChartOutlined, CloudUploadOutlined,
-  CodeOutlined, DatabaseOutlined, DeploymentUnitOutlined, ExperimentOutlined,
-  FileSearchOutlined, FolderOpenOutlined, MenuFoldOutlined,
-  MenuUnfoldOutlined, SearchOutlined, SettingOutlined, ShieldCheckOutlined,
-  ThunderboltOutlined, TeamOutlined,
+  AppstoreOutlined, ApiOutlined, BarChartOutlined, CloudUploadOutlined,
+  CodeOutlined, DatabaseOutlined, DeploymentUnitOutlined, FileSearchOutlined,
+  FolderOpenOutlined, LockOutlined, MenuFoldOutlined, MenuUnfoldOutlined,
+  SearchOutlined, SettingOutlined, ShieldCheckOutlined, TeamOutlined,
+  ThunderboltOutlined, PlusOutlined, MoreOutlined, EyeOutlined, EditOutlined,
+  MountainOutlined, FileImageOutlined, AudioOutlined, VideoCameraOutlined,
+  TableOutlined, ApartmentOutlined, SafetyCertificateOutlined, HistoryOutlined,
+  CheckCircleOutlined, ClockCircleOutlined, FilterOutlined, DownloadOutlined,
 } from '@ant-design/icons'
 import {
-  Alert, Avatar, Badge, Button, Card, Col, Divider, Empty, Input, Layout,
-  Menu, Progress, Row, Select, Space, Statistic, Table, Tag, Typography,
-  Upload, message,
+  Alert, Avatar, Badge, Button, Card, Checkbox, Col, Descriptions, Divider,
+  Drawer, Dropdown, Empty, Form, Input, InputNumber, Layout, Menu, Modal,
+  Progress, Row, Select, Space, Statistic, Switch, Table, Tabs, Tag,
+  Typography, Upload, message,
 } from 'antd'
 import type { MenuProps, TableProps } from 'antd'
 import ReactECharts from 'echarts-for-react'
@@ -17,178 +21,160 @@ import ReactECharts from 'echarts-for-react'
 const { Header, Sider, Content } = Layout
 const { Title, Text, Paragraph } = Typography
 
-type PageKey = 'overview' | 'datasets' | 'indexes' | 'playground' | 'ingestion' | 'apis' | 'tenants' | 'monitoring'
-
-const menuItems: MenuProps['items'] = [
-  { key: 'overview', icon: <AppstoreOutlined />, label: '总览' },
-  { type: 'group', label: '数据与检索', children: [
-    { key: 'datasets', icon: <DatabaseOutlined />, label: '数据集管理' },
-    { key: 'indexes', icon: <DeploymentUnitOutlined />, label: '索引管理' },
-    { key: 'playground', icon: <FileSearchOutlined />, label: '检索实验室' },
-    { key: 'ingestion', icon: <CloudUploadOutlined />, label: '数据接入' },
-  ] },
-  { type: 'group', label: '平台管理', children: [
-    { key: 'apis', icon: <ApiOutlined />, label: '服务与 API' },
-    { key: 'tenants', icon: <TeamOutlined />, label: '租户与权限' },
-    { key: 'monitoring', icon: <BarChartOutlined />, label: '运维监控' },
-  ] },
+type PageKey = 'overview' | 'datasets' | 'templates' | 'ingestion' | 'indexes' | 'playground' | 'apis' | 'tenants' | 'monitoring'
+type Dataset = { key: string; name: string; scene: string; modality: string[]; records: string; size: string; partitions: number; tables: number; creator: string; owner: string; updated: string; status: string; version: string }
+const datasets: Dataset[] = [
+  { key:'ds-001', name:'outdoor_travel', scene:'户外旅行', modality:['图片','视频','文本'], records:'128.6 万', size:'2.8 TB', partitions:36, tables:5, creator:'张三', owner:'李四', updated:'2026-12-18 09:32', status:'可用', version:'V1.3' },
+  { key:'ds-002', name:'traffic_video_events', scene:'交通视频分析', modality:['视频','图片'], records:'248.2 万', size:'6.4 TB', partitions:48, tables:4, creator:'王五', owner:'赵六', updated:'2026-12-17 15:32', status:'可用', version:'V2.1' },
+  { key:'ds-003', name:'industrial_audio', scene:'工业音频质检', modality:['音频','文本'], records:'86.4 万', size:'860 GB', partitions:12, tables:3, creator:'李四', owner:'李四', updated:'2026-12-17 14:08', status:'导入中', version:'V1.0' },
+  { key:'ds-004', name:'document_assets', scene:'文档图文解析', modality:['文本','图片'], records:'12.6 万', size:'320 GB', partitions:8, tables:3, creator:'陈晨', owner:'张三', updated:'2026-12-16 13:46', status:'待处理', version:'V1.0' },
 ]
-
-const collections = [
-  { name: 'traffic_video_events', modality: '视频 / 图像', records: '2,481,903', dimension: 1024, index: 'IVF_PQ', status: 'Ready', updated: '2026-12-17 15:32' },
-  { name: 'industrial_audio', modality: '音频', records: '864,210', dimension: 768, index: 'HNSW', status: 'Ready', updated: '2026-12-17 14:08' },
-  { name: 'document_assets', modality: '文本 / 图像', records: '126,804', dimension: 1024, index: 'IVF_FLAT', status: 'Building', updated: '2026-12-17 13:46' },
+const tables = [
+  { key:'1', name:'media_assets', desc:'原始媒体资产主表', rows:'128.6 万', modality:'图片 / 视频', schema:'V1.3', storage:'2.1 TB' },
+  { key:'2', name:'video_segments', desc:'视频切片与时间范围', rows:'42.8 万', modality:'视频片段', schema:'V1.2', storage:'460 GB' },
+  { key:'3', name:'text_descriptions', desc:'文本描述与内容摘要', rows:'96.2 万', modality:'文本', schema:'V1.0', storage:'120 GB' },
+  { key:'4', name:'locations', desc:'地区与地理位置实体', rows:'3,620', modality:'结构化', schema:'V1.0', storage:'1.2 GB' },
+  { key:'5', name:'asset_relations', desc:'媒体资产关联关系', rows:'18.4 万', modality:'关系', schema:'V1.0', storage:'8.6 GB' },
 ]
-const indexRows = [
-  { key: '1', name: 'traffic_video_events_vector', collection: 'traffic_video_events', type: '向量索引 · IVF_PQ', metric: 'Cosine', status: 'Ready', progress: 100 },
-  { key: '2', name: 'industrial_audio_hnsw', collection: 'industrial_audio', type: '向量索引 · HNSW', metric: 'L2', status: 'Ready', progress: 100 },
-  { key: '3', name: 'document_assets_fts', collection: 'document_assets', type: '全文索引', metric: 'BM25', status: 'Building', progress: 62 },
+const templateData = [
+  { key:'outdoor', name:'户外旅行数据模板', scene:'户外旅行', desc:'适用于旅行图片、视频、游记及地点素材。', modalities:['图片','视频','文本'], fields:7, scope:'项目模板', icon:<MountainOutlined /> },
+  { key:'traffic', name:'交通视频数据模板', scene:'交通视频分析', desc:'适用于道路监控、车辆事件及视频片段。', modalities:['视频','图片'], fields:8, scope:'行业模板', icon:<VideoCameraOutlined /> },
+  { key:'industrial', name:'工业音频数据模板', scene:'工业音频质检', desc:'适用于设备声音、音频质检及语音转写。', modalities:['音频','文本'], fields:6, scope:'行业模板', icon:<AudioOutlined /> },
+  { key:'generic', name:'通用多模态模板', scene:'通用', desc:'只包含平台公共字段，可按需扩展业务字段。', modalities:['图片','视频','音频','文本'], fields:4, scope:'系统模板', icon:<FileImageOutlined /> },
 ]
 const trendOption = {
-  tooltip: { trigger: 'axis' },
-  legend: { data: ['检索请求', '写入请求'], bottom: 0, textStyle: { color: '#7b8497' } },
-  grid: { left: 12, right: 16, top: 18, bottom: 42, containLabel: true },
-  xAxis: { type: 'category', boundaryGap: false, data: ['09:00', '10:00', '11:00', '12:00', '13:00', '14:00', '15:00', '16:00'], axisLine: { lineStyle: { color: '#e8ebf2' } }, axisLabel: { color: '#8b93a5' } },
-  yAxis: { type: 'value', splitLine: { lineStyle: { color: '#eef0f5' } }, axisLabel: { color: '#8b93a5' } },
-  series: [
-    { name: '检索请求', type: 'line', smooth: true, symbol: 'none', data: [120, 180, 160, 240, 210, 310, 280, 360], lineStyle: { width: 3, color: '#315efb' }, areaStyle: { color: 'rgba(49,94,251,.08)' } },
-    { name: '写入请求', type: 'line', smooth: true, symbol: 'none', data: [42, 56, 48, 72, 65, 88, 76, 104], lineStyle: { width: 2, color: '#18a87a' } },
+  tooltip:{trigger:'axis'}, legend:{data:['检索请求','写入请求'],bottom:0,textStyle:{color:'#7b8497'}},
+  grid:{left:12,right:16,top:18,bottom:42,containLabel:true},
+  xAxis:{type:'category',boundaryGap:false,data:['09:00','10:00','11:00','12:00','13:00','14:00','15:00','16:00'],axisLine:{lineStyle:{color:'#e8ebf2'}},axisLabel:{color:'#8b93a5'}},
+  yAxis:{type:'value',splitLine:{lineStyle:{color:'#eef0f5'}},axisLabel:{color:'#8b93a5'}},
+  series:[
+    {name:'检索请求',type:'line',smooth:true,symbol:'none',data:[120,180,160,240,210,310,280,360],lineStyle:{width:3,color:'#315efb'},areaStyle:{color:'rgba(49,94,251,.08)'}},
+    {name:'写入请求',type:'line',smooth:true,symbol:'none',data:[42,56,48,72,65,88,76,104],lineStyle:{width:2,color:'#18a87a'}},
   ],
 }
-
-function PageHeading({ title, subtitle, extra }: { title: string; subtitle: string; extra?: React.ReactNode }) {
-  return <div className="page-heading"><div><Title level={3}>{title}</Title><Text type="secondary">{subtitle}</Text></div>{extra}</div>
+const menuItems: MenuProps['items'] = [
+  {key:'overview',icon:<AppstoreOutlined/>,label:'平台总览'},
+  {type:'group',label:'数据资产',children:[
+    {key:'datasets',icon:<DatabaseOutlined/>,label:'数据集管理'},
+    {key:'templates',icon:<TableOutlined/>,label:'导入模板'},
+    {key:'ingestion',icon:<CloudUploadOutlined/>,label:'导入任务'},
+  ]},
+  {type:'group',label:'检索服务',children:[
+    {key:'indexes',icon:<DeploymentUnitOutlined/>,label:'索引管理'},
+    {key:'playground',icon:<FileSearchOutlined/>,label:'检索实验室'},
+  ]},
+  {type:'group',label:'平台管理',children:[
+    {key:'apis',icon:<ApiOutlined/>,label:'服务与 API'},
+    {key:'tenants',icon:<TeamOutlined/>,label:'租户与权限'},
+    {key:'monitoring',icon:<BarChartOutlined/>,label:'运维监控'},
+  ]},
+]
+function Heading({title,sub,extra}:{title:string;sub:string;extra?:React.ReactNode}) {
+  return <div className="page-heading"><div><Title level={3}>{title}</Title><Text type="secondary">{sub}</Text></div>{extra}</div>
 }
-
-function Overview() {
-  return <>
-    <PageHeading title="平台总览" subtitle="多模态检索引擎运行状态与资源概况" extra={<Tag color="blue">演示数据</Tag>} />
-    <Row gutter={[16, 16]}>
-      {[['数据集总数', '28', '+3 本周', <DatabaseOutlined />], ['向量记录数', '348.6 万', '+12.8%', <FolderOpenOutlined />], ['索引数量', '46', '42 个可用', <DeploymentUnitOutlined />], ['检索 P95', '38 ms', '目标 < 100 ms', <ThunderboltOutlined />]].map(([label, value, note, icon]) =>
-        <Col xs={24} sm={12} xl={6} key={String(label)}><Card className="metric-card"><div className="metric-top"><Text type="secondary">{label}</Text><span className="metric-icon">{icon}</span></div><Statistic value={String(value)} /><Text type="secondary" className="metric-note">{note}</Text></Card></Col>)}
-    </Row>
-    <Row gutter={[16, 16]} className="section-row">
-      <Col xs={24} xl={16}><Card title="服务请求趋势" extra={<Select size="small" defaultValue="today" options={[{value:'today',label:'今天'},{value:'7d',label:'近 7 天'}]} />}><ReactECharts option={trendOption} style={{ height: 300 }} /></Card></Col>
-      <Col xs={24} xl={8}><Card title="资源使用概况" className="resource-card">
-        <div className="resource-line"><div><Text>向量存储</Text><Text strong> 2.4 TB / 5 TB</Text></div><Progress percent={48} showInfo={false} /></div>
-        <div className="resource-line"><div><Text>对象存储</Text><Text strong> 6.8 TB / 10 TB</Text></div><Progress percent={68} showInfo={false} strokeColor="#18a87a" /></div>
-        <div className="resource-line"><div><Text>索引构建队列</Text><Text strong> 3 / 20</Text></div><Progress percent={15} showInfo={false} strokeColor="#e6a23c" /></div>
-        <Divider />
-        <Space direction="vertical" size={12}><Badge status="success" text="检索服务运行正常" /><Badge status="processing" text="1 个索引正在构建" /><Badge status="default" text="最近一次备份：待配置" /></Space>
-      </Card></Col>
-    </Row>
-    <Card title="数据集概览" className="section-row" extra={<Button type="link" onClick={() => window.dispatchEvent(new CustomEvent('navigate', { detail: 'datasets' }))}>查看全部</Button>}>
-      <CollectionTable />
-    </Card>
-  </>
+function StateTag({status}:{status:string}) {
+  const color=status==='可用'?'success':status==='导入中'?'processing':status==='异常'?'error':'default'
+  return <Tag color={color}>{status}</Tag>
 }
-
-function CollectionTable() {
-  const columns: TableProps<typeof collections[number]>['columns'] = [
-    { title: '数据集名称', dataIndex: 'name', render: (v: string) => <Text strong>{v}</Text> },
-    { title: '模态', dataIndex: 'modality' },
-    { title: '记录数', dataIndex: 'records' },
-    { title: '向量维度', dataIndex: 'dimension' },
-    { title: '索引类型', dataIndex: 'index' },
-    { title: '状态', dataIndex: 'status', render: (v: string) => <Tag color={v === 'Ready' ? 'success' : 'processing'}>{v === 'Ready' ? '可用' : '构建中'}</Tag> },
+function DatasetDetail({dataset,onBack}:{dataset:Dataset;onBack:()=>void}) {
+  const [active,setActive]=useState('overview')
+  const [memberOpen,setMemberOpen]=useState(false)
+  const schemaRows=[
+    {key:'1',field:'asset_id',type:'string',required:'是',desc:'资产唯一标识',kind:'系统字段'},
+    {key:'2',field:'region',type:'string',required:'是',desc:'地区，例如云南、四川',kind:'业务字段'},
+    {key:'3',field:'season',type:'enum',required:'是',desc:'春、夏、秋、冬',kind:'业务字段'},
+    {key:'4',field:'weather',type:'enum',required:'否',desc:'晴、阴、雨、雪',kind:'业务字段'},
+    {key:'5',field:'modality',type:'enum',required:'是',desc:'image / video / text',kind:'系统字段'},
+    {key:'6',field:'embedding',type:'vector[1024]',required:'否',desc:'图文语义向量',kind:'技术字段'},
   ]
-  return <Table rowKey="name" size="middle" pagination={false} columns={columns} dataSource={collections} scroll={{ x: 760 }} />
-}
-
-function Datasets() {
-  return <><PageHeading title="数据集管理" subtitle="管理 Collection、Schema、数据规模及多模态样本" extra={<Button type="primary" icon={<DatabaseOutlined />} onClick={() => message.info('Collection 创建接口将在后续版本接入')}>创建数据集</Button>} />
-    <Alert type="info" showIcon message="当前页面展示控制台交互原型数据，尚未连接真实数据集 API。" className="demo-alert" />
-    <Card><CollectionTable /></Card>
-  </>
-}
-
-function Indexes() {
-  const columns = [
-    { title: '索引名称', dataIndex: 'name', render: (v: string) => <Text strong>{v}</Text> },
-    { title: '所属数据集', dataIndex: 'collection' },
-    { title: '索引类型', dataIndex: 'type' },
-    { title: '距离 / 排序', dataIndex: 'metric' },
-    { title: '构建进度', dataIndex: 'progress', render: (v: number) => <Progress percent={v} size="small" /> },
-    { title: '状态', dataIndex: 'status', render: (v: string) => <Tag color={v === 'Ready' ? 'success' : 'processing'}>{v === 'Ready' ? '可用' : '构建中'}</Tag> },
-    { title: '操作', render: () => <Button type="link" onClick={() => message.info('索引操作 API 尚未接入')}>管理</Button> },
+  const permissionRows=[
+    {key:'1',member:'张三',type:'用户',role:'Owner',scope:'数据集',source:'创建者'},
+    {key:'2',member:'李四',type:'用户',role:'Editor',scope:'数据集',source:'直接授权'},
+    {key:'3',member:'旅行算法组',type:'用户组',role:'Searcher',scope:'数据集',source:'项目继承'},
+    {key:'4',member:'travel-search-api',type:'服务账号',role:'Searcher',scope:'数据集',source:'直接授权'},
   ]
-  return <><PageHeading title="索引管理" subtitle="查看向量索引、全文索引及构建状态" extra={<Button type="primary" onClick={() => message.info('索引创建流程将在后续版本接入')}>创建索引</Button>} /><Alert type="info" showIcon message="索引列表为演示数据；索引构建、重建和删除能力尚未接通后端。" className="demo-alert" /><Card><Table rowKey="key" columns={columns} dataSource={indexRows} scroll={{ x: 900 }} /></Card></>
-}
-
-function Playground() {
-  const [mode, setMode] = useState('text')
-  const [strategy, setStrategy] = useState('hybrid')
-  const [query, setQuery] = useState('夜间道路上出现的挖掘机施工')
-  const [searched, setSearched] = useState(false)
-  const modes = [{value:'text',label:'文本检索'},{value:'image',label:'以图搜图'},{value:'video',label:'视频片段'},{value:'audio',label:'音频检索'}]
-  const resultCards = [
-    { id: 'asset-000183', title: '道路施工片段_00183.mp4', desc: '夜间道路右侧，一台挖掘机正在进行路面开挖作业。', score: '0.943', type: '视频', time: '00:01:24 - 00:01:39' },
-    { id: 'asset-000527', title: '施工现场抓拍_00527.jpg', desc: '城市道路施工区域，挖掘机与施工围挡同时出现。', score: '0.912', type: '图像', time: '—' },
-    { id: 'asset-001029', title: '夜间工程机械作业_01029.mp4', desc: '低照度环境下工程机械进行土方作业。', score: '0.887', type: '视频', time: '00:03:10 - 00:03:22' },
-  ]
-  return <><PageHeading title="检索实验室" subtitle="交互式验证跨模态检索、混合召回与排序效果" extra={<Tag color="processing">Playground</Tag>} />
-    <Row gutter={[16, 16]}>
-      <Col xs={24} xl={8}><Card title="检索配置" className="play-config">
-        <Text type="secondary">查询模态</Text><Select value={mode} onChange={setMode} options={modes} style={{width:'100%', marginTop:8, marginBottom:18}} />
-        <Text type="secondary">检索策略</Text><Select value={strategy} onChange={setStrategy} style={{width:'100%', marginTop:8, marginBottom:18}} options={[{value:'vector',label:'纯向量检索'},{value:'keyword',label:'全文关键词检索'},{value:'hybrid',label:'混合检索（向量 + 全文）'}]} />
-        <Text type="secondary">目标数据集</Text><Select defaultValue="traffic_video_events" style={{width:'100%', marginTop:8, marginBottom:18}} options={collections.map(c=>({value:c.name,label:c.name}))} />
-        <Text type="secondary">召回数量 Top K</Text><Select defaultValue={10} style={{width:'100%', marginTop:8, marginBottom:18}} options={[5,10,20,50].map(v=>({value:v,label:String(v)}))} />
-        <Text type="secondary">相似度阈值</Text><Select defaultValue="0.75" style={{width:'100%', marginTop:8, marginBottom:22}} options={['0.60','0.70','0.75','0.80','0.90'].map(v=>({value:v,label:v}))} />
-        <Button type="primary" block icon={<SearchOutlined />} onClick={() => setSearched(true)}>执行检索</Button>
-      </Card></Col>
-      <Col xs={24} xl={16}><Card title="查询输入">
-        {mode === 'image' ? <Upload.Dragger multiple={false} beforeUpload={() => { message.info('文件上传 API 将在后续版本接入'); return false }} showUploadList={false}><p className="ant-upload-drag-icon"><CloudUploadOutlined /></p><p>上传图片作为查询样本</p><p className="ant-upload-hint">支持 JPG、PNG、WEBP</p></Upload.Dragger> :
-          <Input.TextArea value={query} onChange={e=>setQuery(e.target.value)} rows={4} placeholder="输入自然语言检索条件..." />}
-        <div className="query-footer"><Text type="secondary">Embedding 模型：由数据集配置决定（当前为交互原型）</Text><Button type="link" icon={<ExperimentOutlined />} onClick={() => message.info('模型配置将在后续版本接入')}>模型配置</Button></div>
+  const tabItems=[
+    {key:'overview',label:'概览',children:<>
+      <Row gutter={[12,12]}>{[['记录数','128.6 万'],['存储容量','2.8 TB'],['逻辑分区','36'],['关联数据表','5']].map(([k,v])=><Col xs={12} md={6} key={k}><Card size="small"><Text type="secondary">{k}</Text><Title level={4} style={{margin:'8px 0 0'}}>{v}</Title></Card></Col>)}</Row>
+      <Card title="基本信息" className="section-row" extra={<Button type="link" icon={<EditOutlined/>}>编辑信息</Button>}>
+        <Descriptions column={{xs:1,sm:2,md:3}} size="small">
+          <Descriptions.Item label="数据集 ID">{dataset.key}</Descriptions.Item><Descriptions.Item label="业务场景">{dataset.scene}</Descriptions.Item><Descriptions.Item label="当前版本">{dataset.version}</Descriptions.Item>
+          <Descriptions.Item label="创建人">{dataset.creator}</Descriptions.Item><Descriptions.Item label="负责人">{dataset.owner}</Descriptions.Item><Descriptions.Item label="最近更新">{dataset.updated}</Descriptions.Item>
+          <Descriptions.Item label="所属项目">Travel Intelligence</Descriptions.Item><Descriptions.Item label="数据来源">OBS / 批量导入</Descriptions.Item><Descriptions.Item label="状态"><StateTag status={dataset.status}/></Descriptions.Item>
+          <Descriptions.Item label="数据模态">{dataset.modality.join(' / ')}</Descriptions.Item><Descriptions.Item label="可见范围">项目成员及授权用户</Descriptions.Item><Descriptions.Item label="标签">户外、旅行、多模态</Descriptions.Item>
+        </Descriptions>
       </Card>
-      <Card title="检索结果" className="results-card" extra={searched ? <Tag color="success">演示结果 · 3 条</Tag> : <Tag>等待检索</Tag>}>
-        {!searched ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="输入查询条件并执行检索，查看召回结果" /> :
-          <><Alert type="warning" showIcon message="以下为静态演示结果，不代表真实 LanceDB 检索结果。" className="demo-alert" />
-          {resultCards.map((item, i)=><div className="result-item" key={item.id}><div className="result-thumb">{item.type === '视频' ? 'VIDEO' : 'IMAGE'}</div><div className="result-info"><Text strong>{item.title}</Text><Paragraph type="secondary" ellipsis={{rows:2}}>{item.desc}</Paragraph><Space><Tag>{item.type}</Tag><Text type="secondary">{item.time}</Text></Space></div><div className="result-score"><Text type="secondary">相似度</Text><Title level={4} style={{color:'#315efb',margin:0}}>{item.score}</Title><Text type="secondary">#{i+1}</Text></div></div>)}</>}
-      </Card></Col>
-    </Row>
-  </>
+      <Card title="数据组成" className="section-row"><Table size="small" pagination={false} rowKey="key" dataSource={tables.slice(0,3)} columns={[{title:'数据表',dataIndex:'name'},{title:'说明',dataIndex:'desc'},{title:'记录数',dataIndex:'rows'},{title:'模态',dataIndex:'modality'}]}/></Card>
+      <Card title="数据质量概况" className="section-row"><Row gutter={20}>{[['完整性',98],['准确性',96],['唯一性',99],['一致性',94]].map(([k,v])=><Col xs={12} md={6} key={String(k)}><Text type="secondary">{k}</Text><Progress percent={Number(v)} /></Col>)}</Row><Text type="secondary" size="xs">示例指标；正式版本由质量评估任务计算产生。</Text></Card>
+    </>},
+    {key:'tables',label:'数据表',children:<Card title="数据表清单" extra={<Button type="primary" icon={<PlusOutlined/>}>关联数据表</Button>}><Table rowKey="key" dataSource={tables} columns={[{title:'表名称',dataIndex:'name',render:v=><Text strong>{v}</Text>},{title:'说明',dataIndex:'desc'},{title:'记录数',dataIndex:'rows'},{title:'数据类型',dataIndex:'modality'},{title:'Schema 版本',dataIndex:'schema'},{title:'存储量',dataIndex:'storage'},{title:'操作',render:()=> <Button type="link">查看</Button>}]} /></Card>},
+    {key:'partitions',label:'数据分区',children:<Card title="逻辑分区" extra={<Button>分区策略</Button>}><Alert type="info" showIcon message="这里展示业务逻辑分区。Lance Fragment 和 IVF 索引内部聚类分区分别在存储信息和索引详情中查看。" className="demo-alert"/><Table rowKey="key" dataSource={[{key:'1',partition:'region=云南/season=秋季',rows:'42.6 万',size:'920 GB',updated:'2026-12-18'},{key:'2',partition:'region=四川/season=夏季',rows:'36.8 万',size:'760 GB',updated:'2026-12-17'},{key:'3',partition:'region=贵州/season=春季',rows:'28.4 万',size:'610 GB',updated:'2026-12-16'},{key:'4',partition:'region=西藏/season=秋季',rows:'20.8 万',size:'510 GB',updated:'2026-12-15'}]} columns={[{title:'分区路径',dataIndex:'partition'},{title:'记录数',dataIndex:'rows'},{title:'存储量',dataIndex:'size'},{title:'最近更新',dataIndex:'updated'},{title:'操作',render:()=> <Button type="link">查看样本</Button>}]} /></Card>},
+    {key:'schema',label:'Schema',children:<Card title="Schema 定义" extra={<Space><Tag color="blue">V1.3</Tag><Button>查看变更</Button><Button type="primary">编辑 Schema</Button></Space>}><Table rowKey="key" dataSource={schemaRows} columns={[{title:'字段名',dataIndex:'field',render:v=><Text code>{v}</Text>},{title:'数据类型',dataIndex:'type'},{title:'必填',dataIndex:'required'},{title:'字段说明',dataIndex:'desc'},{title:'字段类别',dataIndex:'kind',render:v=><Tag>{v}</Tag>}]} /></Card>},
+    {key:'samples',label:'数据样本',children:<Card title="多模态样本预览" extra={<Space><Select defaultValue="全部模态" options={['全部模态','图片','视频','文本'].map(v=>({value:v,label:v}))}/><Input.Search placeholder="搜索样本 ID / 标签" style={{width:220}}/></Space>}><Row gutter={[12,12]}>{['山地徒步路线','秋季湖泊风景','露营营地','森林步道','雪山风光','户外骑行'].map((v,i)=><Col xs={12} md={8} xl={4} key={v}><div className="sample-tile"><div className="sample-placeholder"><FileImageOutlined/></div><Text strong>{v}</Text><Text type="secondary" size="xs">asset_{String(i+1).padStart(4,'0')} · 图片</Text></div></Col>)}</Row></Card>},
+    {key:'quality',label:'质量评估',children:<Card title="质量评估报告" extra={<Button type="primary">发起评估</Button>}><Alert type="info" showIcon message="展示最近一次质量评估结果；正式版应支持规则配置、评估任务、历史趋势和问题样本定位。" className="demo-alert"/><Row gutter={16}>{[['完整性',98],['准确性',96],['唯一性',99],['一致性',94],['空值率',2]].map(([k,v])=><Col xs={12} md={4} key={String(k)}><Statistic title={String(k)} value={Number(v)} suffix="%"/></Col>)}</Row></Card>},
+    {key:'versions',label:'版本管理',children:<Card title="数据集版本" extra={<Button type="primary">创建版本快照</Button>}><Table rowKey="key" dataSource={[{key:'1',version:'V1.3',desc:'新增四川地区秋季旅行素材',time:'2026-12-18 09:32',creator:'李四',status:'当前版本'},{key:'2',version:'V1.2',desc:'更新视频片段与文本描述',time:'2026-12-12 16:20',creator:'张三',status:'历史版本'},{key:'3',version:'V1.0',desc:'首次发布',time:'2026-12-01 10:00',creator:'张三',status:'历史版本'}]} columns={[{title:'版本',dataIndex:'version'},{title:'变更说明',dataIndex:'desc'},{title:'创建时间',dataIndex:'time'},{title:'创建人',dataIndex:'creator'},{title:'状态',dataIndex:'status',render:v=><Tag color={v==='当前版本'?'success':'default'}>{v}</Tag>},{title:'操作',render:()=> <Button type="link">查看快照</Button>}]} /></Card>},
+    {key:'permissions',label:'权限管理',children:<Card title="数据集成员与授权" extra={<Button type="primary" icon={<PlusOutlined/>} onClick={()=>setMemberOpen(true)}>添加成员</Button>}><Alert type="info" showIcon message="权限遵循 Tenant → Workspace → Project → Dataset 的继承关系；可在数据集上追加授权。检索权限与原始文件下载权限应分别控制。" className="demo-alert"/><Table rowKey="key" dataSource={permissionRows} columns={[{title:'成员 / 主体',dataIndex:'member',render:v=><Text strong>{v}</Text>},{title:'主体类型',dataIndex:'type'},{title:'角色',dataIndex:'role',render:v=><Tag color={v==='Owner'?'blue':v==='Searcher'?'purple':'default'}>{v}</Tag>},{title:'授权范围',dataIndex:'scope'},{title:'授权来源',dataIndex:'source'},{title:'操作',render:()=> <Button type="link">调整权限</Button>}]} /></Card>},
+    {key:'audit',label:'操作记录',children:<Card title="数据集操作记录"><Table rowKey="key" dataSource={[{key:'1',action:'导入数据',operator:'李四',time:'2026-12-18 09:32',result:'成功'},{key:'2',action:'更新 Schema',operator:'张三',time:'2026-12-17 16:20',result:'成功'},{key:'3',action:'授权成员',operator:'张三',time:'2026-12-16 11:08',result:'成功'}]} columns={[{title:'操作',dataIndex:'action'},{title:'操作人',dataIndex:'operator'},{title:'时间',dataIndex:'time'},{title:'结果',dataIndex:'result',render:v=><Tag color="success">{v}</Tag>}]} /></Card>},
+  ]
+  return <><div className="detail-back"><Button type="link" onClick={onBack}>‹ 返回数据集列表</Button></div><div className="dataset-detail-head"><div><Space wrap><Title level={3} style={{margin:0}}>{dataset.name}</Title><StateTag status={dataset.status}/><Tag color="blue">{dataset.version}</Tag></Space><Text type="secondary">{dataset.key} · {dataset.scene} · Travel Intelligence</Text><div className="tag-row">{dataset.modality.map(m=><Tag key={m}>{m}</Tag>)}</div></div><Space><Button icon={<DownloadOutlined/>}>导出元数据</Button><Button>编辑数据集</Button><Dropdown menu={{items:[{key:'freeze',label:'冻结数据集'},{key:'archive',label:'归档'},{key:'delete',label:'删除数据集',danger:true}]}}><Button icon={<MoreOutlined/>}/></Dropdown></Space></div><Tabs activeKey={active} onChange={setActive} items={tabItems}/><Modal title="添加数据集成员" open={memberOpen} onCancel={()=>setMemberOpen(false)} onOk={()=>{setMemberOpen(false);message.success('已提交授权（原型）')}}><Form layout="vertical"><Form.Item label="用户 / 用户组 / 服务账号"><Select showSearch placeholder="选择成员" options={['王五','数据标注组','travel-search-api'].map(v=>({value:v,label:v}))}/></Form.Item><Form.Item label="角色"><Select defaultValue="Viewer" options={['Owner','Admin','Editor','Viewer','Searcher'].map(v=>({value:v,label:v}))}/></Form.Item><Form.Item label="数据访问范围"><Checkbox defaultChecked>允许检索</Checkbox> <Checkbox>允许下载原始文件</Checkbox></Form.Item></Form></Modal></>
 }
-
-function Ingestion() {
-  return <><PageHeading title="数据接入" subtitle="导入多模态数据、配置数据源与跟踪处理任务" extra={<Button type="primary" icon={<CloudUploadOutlined />} onClick={() => message.info('批量导入任务 API 将在后续版本接入')}>新建导入任务</Button>} />
-    <Row gutter={[16,16]}><Col xs={24} md={8}><Card><Statistic title="待处理任务" value={3} /></Card></Col><Col xs={24} md={8}><Card><Statistic title="处理中" value={1} /></Card></Col><Col xs={24} md={8}><Card><Statistic title="今日完成" value={28} /></Card></Col></Row>
-    <Card className="section-row" title="支持的数据接入方式"><Row gutter={[16,16]}>{[['文件批量导入','图片、音频、视频、文本及 JSONL',<CloudUploadOutlined />],['对象存储','S3、OBS、MinIO 等兼容存储',<DatabaseOutlined />],['API / SDK','通过 REST API 或 Python SDK 写入',<CodeOutlined />]].map(([t,d,ic])=><Col xs={24} md={8} key={String(t)}><div className="ingest-option"><div className="metric-icon">{ic}</div><Title level={5}>{t}</Title><Text type="secondary">{d}</Text><Button type="link" onClick={()=>message.info('该接入方式将在后续版本实现')}>配置接入</Button></div></Col>)}</Row></Card>
-  </>
+function DatasetList({onOpen}:{onOpen:(d:Dataset)=>void}) {
+ const cols:TableProps<Dataset>['columns']=[
+  {title:'数据集名称',dataIndex:'name',fixed:'left',width:190,render:(v:string,r:Dataset)=><a onClick={()=>onOpen(r)}><Text strong>{v}</Text></a>},
+  {title:'业务场景',dataIndex:'scene',width:130},
+  {title:'模态',dataIndex:'modality',width:140,render:(v:string[])=>v.map(x=><Tag key={x}>{x}</Tag>)},
+  {title:'记录数',dataIndex:'records',width:100},{title:'容量',dataIndex:'size',width:100},
+  {title:'分区数',dataIndex:'partitions',width:85},{title:'数据表',dataIndex:'tables',width:80},
+  {title:'创建人',dataIndex:'creator',width:90},{title:'负责人',dataIndex:'owner',width:90},
+  {title:'更新时间',dataIndex:'updated',width:150},{title:'状态',dataIndex:'status',width:90,render:(v:string)=><StateTag status={v}/>},
+  {title:'操作',fixed:'right',width:110,render:(_:unknown,r:Dataset)=><Space><Button type="link" onClick={()=>onOpen(r)}>详情</Button><Button type="text" icon={<MoreOutlined/>}/></Space>},
+ ]
+ return <Table rowKey="key" columns={cols} dataSource={datasets} scroll={{x:1400}}/>
 }
-
-function GenericAdmin({ page }: { page: 'apis' | 'tenants' | 'monitoring' }) {
-  const config = {
-    apis: { title:'服务与 API', subtitle:'管理服务端点、访问凭证及调用情况', icon:<ApiOutlined />, stats:[['服务端点','2'],['有效 API Key','0'],['今日调用','—']] },
-    tenants: { title:'租户与权限', subtitle:'管理租户、工作空间、项目与访问控制', icon:<ShieldCheckOutlined />, stats:[['租户','1'],['工作空间','1'],['成员','1']] },
-    monitoring: { title:'运维监控', subtitle:'服务健康、请求性能、任务状态与运行日志', icon:<BarChartOutlined />, stats:[['服务状态','正常'],['P95 延迟','—'],['异常请求','—']] },
-  }[page]
-  return <><PageHeading title={config.title} subtitle={config.subtitle} extra={<Tag color="warning">规划中</Tag>} /><Alert type="info" showIcon message="该模块已纳入控制台导航，当前提供页面框架；真实管理接口与权限模型将在后续阶段实现。" className="demo-alert" /><Row gutter={[16,16]}>{config.stats.map(([label,value])=><Col xs={24} md={8} key={label}><Card><Statistic title={label} value={value} /></Card></Col>)}</Row><Card className="section-row"><Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无可展示的真实数据" /></Card></>
+function DatasetsPage({onOpen}:{onOpen:(d:Dataset)=>void}) {
+ return <><Heading title="数据集管理" sub="统一管理多模态数据资产、Schema、分区、版本和访问权限" extra={<Space><Button>导入数据</Button><Button type="primary" icon={<PlusOutlined/>}>创建数据集</Button></Space>}/><Row gutter={12} className="section-row">{[['数据集总数','28'],['数据记录','348.6 万'],['存储容量','12.8 TB'],['待处理任务','3']].map(([k,v])=><Col xs={12} md={6} key={k}><Card size="small"><Statistic title={k} value={v}/></Card></Col>)}</Row><Card className="section-row"><div className="filter-bar"><Input placeholder="搜索数据集名称" prefix={<SearchOutlined/>} style={{width:230}}/><Select placeholder="业务场景" allowClear options={['户外旅行','交通视频分析','工业音频质检','文档图文解析'].map(v=>({value:v,label:v}))}/><Select placeholder="数据模态" allowClear options={['图片','视频','音频','文本'].map(v=>({value:v,label:v}))}/><Select placeholder="数据状态" allowClear options={['可用','导入中','待处理','异常'].map(v=>({value:v,label:v}))}/><Button icon={<FilterOutlined/>}>筛选</Button></div><DatasetList onOpen={onOpen}/></Card></>
 }
-
+function TemplatesPage({onImport}:{onImport:(key:string)=>void}) {
+ return <><Heading title="导入模板" sub="通过模板复用业务字段、Schema 映射与多模态处理策略" extra={<Button type="primary" icon={<PlusOutlined/>}>新建模板</Button>}/><Alert type="info" showIcon message="模板定义外部数据如何映射到目标数据集 Schema；模板与 Dataset Schema 独立版本管理，模板可在多个数据集中复用。" className="demo-alert"/><Row gutter={[16,16]}>{templateData.map(t=><Col xs={24} md={12} xl={6} key={t.key}><Card className="template-card" actions={[<Button type="link" onClick={()=>onImport(t.key)}>使用模板</Button>,<Button type="link">查看配置</Button>]}><div className="template-icon">{t.icon}</div><Space><Title level={5} style={{margin:0}}>{t.name}</Title><Tag>{t.scope}</Tag></Space><Text type="secondary">{t.desc}</Text><Divider/><Space wrap>{t.modalities.map(m=><Tag key={m}>{m}</Tag>)}</Space><div className="template-meta"><Text type="secondary">{t.fields} 个业务字段</Text><Text type="secondary">{t.scene}</Text></div></Card></Col>)}</Row><Card title="模板设计原则" className="section-row"><Descriptions column={{xs:1,md:2}}><Descriptions.Item label="系统字段">asset_id、modality、created_at 等平台公共字段</Descriptions.Item><Descriptions.Item label="业务字段">region、season、weather 等场景自定义字段</Descriptions.Item><Descriptions.Item label="技术字段">embedding、model_version、frame_timestamp 等处理字段</Descriptions.Item><Descriptions.Item label="版本策略">模板发布新版本，不覆盖历史导入任务使用的模板版本</Descriptions.Item></Descriptions></Card></>
+}
+function ImportDrawer({open,template,onClose}:{open:boolean;template:string;onClose:()=>void}) {
+ const [step,setStep]=useState(0)
+ const selected=templateData.find(t=>t.key===template)||templateData[0]
+ const [modality,setModality]=useState(selected.modalities[0])
+ const fields=selected.key==='outdoor'?[['地区','region','选择地区',['云南','四川','贵州','西藏']],['季节','season','选择季节',['春季','夏季','秋季','冬季']],['天气','weather','选择天气',['晴天','阴天','雨天','雪天']],['景点类型','scenic_type','选择类型',['山地','湖泊','森林','海滨']],['活动类型','activity_type','选择活动',['徒步','露营','骑行','攀登']]]:selected.key==='traffic'?[['道路区域','road_region','输入道路区域'],['车辆类型','vehicle_type','选择车辆类型',['轿车','货车','客车','工程机械']],['事件类型','event_type','选择事件',['违停','拥堵','施工','事故']],['采集时间','capture_time','选择时间']]:selected.key==='industrial'?[['设备类型','device_type','输入设备类型'],['生产线','production_line','输入生产线'],['声音类型','sound_type','选择声音类型',['正常','异常摩擦','撞击','振动']],['采样率','sample_rate','选择采样率',['16kHz','44.1kHz','48kHz']]]:[['业务标签','tags','输入业务标签']]
+ return <Drawer title="新建数据导入任务" width={600} open={open} onClose={onClose} extra={<Button type="primary" onClick={()=>{if(step<2)setStep(step+1);else{message.success('导入任务已创建（原型）');onClose();setStep(0)}}}>{step===2?'创建导入任务':'下一步'}</Button>}>
+  <div className="wizard-steps"><div className={step>=0?'active':''}>1. 基本配置</div><div className={step>=1?'active':''}>2. 字段映射</div><div className={step>=2?'active':''}>3. 预览确认</div></div>
+  {step===0&&<Form layout="vertical"><Form.Item label="目标数据集" required><Select defaultValue="outdoor_travel" options={datasets.map(d=>({value:d.name,label:d.name}))}/></Form.Item><Form.Item label="导入模板"><Select value={template||'outdoor'} onChange={()=>{}} options={templateData.map(t=>({value:t.key,label:t.name}))}/></Form.Item><Form.Item label="本次导入模态"><Select value={modality} onChange={setModality} options={selected.modalities.map(v=>({value:v,label:v}))}/></Form.Item><Form.Item label="数据来源"><Select defaultValue="upload" options={[{value:'upload',label:'本地文件上传'},{value:'obs',label:'OBS / S3 对象存储'},{value:'api',label:'API / SDK 写入'}]}/></Form.Item><Form.Item label="选择文件"><Upload.Dragger multiple beforeUpload={()=>false}><p><CloudUploadOutlined style={{fontSize:26}}/></p><p>点击或拖拽文件到此区域</p><p className="ant-upload-hint">支持媒体文件、CSV、JSONL 等</p></Upload.Dragger></Form.Item></Form>}
+  {step===1&&<><Alert type="info" message="以下字段由所选业务模板动态生成；最终写入字段必须映射到目标 Dataset Schema。" showIcon/><Form layout="vertical" className="section-row">{fields.map(([label,name,placeholder,options])=><Form.Item key={String(name)} label={<span>{label} <Text type="secondary" code>{name}</Text></span>}><>{Array.isArray(options)?<Select placeholder={String(placeholder)} mode={name==='activity_type'?'multiple':undefined} options={options.map(v=>({value:v,label:v}))}/>:<Input placeholder={String(placeholder)}/>}</></Form.Item>)}<Divider/><Text strong>多模态处理策略</Text><Form.Item label="自动生成 Embedding"><Switch defaultChecked/></Form.Item><Form.Item label="启用图片 / 视频理解"><Switch/></Form.Item><Form.Item label="启用 OCR / ASR"><Switch/></Form.Item></Form></>}
+  {step===2&&<><Alert type="success" message="字段映射校验通过（演示状态），请确认后创建导入任务。" showIcon/><Descriptions column={1} bordered size="small" className="section-row"><Descriptions.Item label="目标数据集">outdoor_travel</Descriptions.Item><Descriptions.Item label="模板版本">{selected.name} · V1.0</Descriptions.Item><Descriptions.Item label="数据模态">{modality}</Descriptions.Item><Descriptions.Item label="业务字段">{fields.map(x=>x[0]).join('、')}</Descriptions.Item><Descriptions.Item label="处理策略">Embedding 开启；多模态理解按配置执行</Descriptions.Item><Descriptions.Item label="写入目标">media_assets / 对应模态数据表</Descriptions.Item></Descriptions><Text type="secondary">正式实现还需提供文件解析预览、字段映射校验、重复数据检测、失败明细和断点续传。</Text></>}
+ </Drawer>
+}
+function IngestionPage({onCreate}:{onCreate:()=>void}) {
+ return <><Heading title="导入任务" sub="跟踪数据导入、字段校验、预处理和写入状态" extra={<Button type="primary" icon={<PlusOutlined/>} onClick={onCreate}>新建导入任务</Button>}/><Row gutter={12}>{[['待处理','3'],['处理中','1'],['已完成','28'],['失败','2']].map(([k,v])=><Col xs={12} md={6} key={k}><Card size="small"><Statistic title={k} value={v}/></Card></Col>)}</Row><Card className="section-row"><Table rowKey="key" dataSource={[{key:'1',name:'云南秋季旅行图片导入',template:'户外旅行模板 V1.0',dataset:'outdoor_travel',progress:100,status:'已完成',time:'2026-12-18 09:32'},{key:'2',name:'道路施工视频导入',template:'交通视频模板 V1.2',dataset:'traffic_video_events',progress:64,status:'处理中',time:'2026-12-18 09:10'},{key:'3',name:'设备声音批量导入',template:'工业音频模板 V1.0',dataset:'industrial_audio',progress:0,status:'待处理',time:'2026-12-18 08:52'}]} columns={[{title:'任务名称',dataIndex:'name',render:v=><Text strong>{v}</Text>},{title:'导入模板',dataIndex:'template'},{title:'目标数据集',dataIndex:'dataset'},{title:'进度',dataIndex:'progress',render:v=><Progress percent={v} size="small"/>},{title:'状态',dataIndex:'status',render:v=><Tag color={v==='已完成'?'success':v==='处理中'?'processing':'default'}>{v}</Tag>},{title:'创建时间',dataIndex:'time'},{title:'操作',render:()=> <Button type="link">查看详情</Button>}]} /></Card></>
+}
+function Overview() {
+ return <><Heading title="平台总览" sub="多模态数据资产、检索服务和资源运行概况" extra={<Tag color="blue">演示数据</Tag>}/><Row gutter={[16,16]}>{[['数据集总数','28'],['数据记录数','348.6 万'],['索引数量','46'],['检索 P95','38 ms']].map(([k,v])=><Col xs={12} xl={6} key={k}><Card className="metric-card"><Text type="secondary">{k}</Text><Statistic value={v}/></Card></Col>)}</Row><Row gutter={[16,16]} className="section-row"><Col xs={24} xl={16}><Card title="服务请求趋势"><ReactECharts option={trendOption} style={{height:300}}/></Card></Col><Col xs={24} xl={8}><Card title="资源使用概况"><div className="resource-line"><Text>向量存储 2.4 TB / 5 TB</Text><Progress percent={48}/></div><div className="resource-line"><Text>对象存储 6.8 TB / 10 TB</Text><Progress percent={68} strokeColor="#18a87a"/></div><Divider/><Badge status="success" text="检索服务运行正常"/><br/><Badge status="processing" text="3 个导入 / 索引任务运行中"/></Card></Col></Row><Card title="最近更新的数据集" className="section-row"><DatasetList onOpen={()=>message.info('请进入数据集管理查看详情')}/></Card></>
+}
+function Indexes() {
+ return <><Heading title="索引管理" sub="管理向量索引、全文索引及构建状态" extra={<Button type="primary">创建索引</Button>}/><Alert type="info" showIcon message="当前展示原型数据。生产实现需要补充索引定义、构建任务、切换、重建和回滚能力。" className="demo-alert"/><Card><Table rowKey="key" dataSource={[{key:'1',name:'outdoor_travel_vector',dataset:'outdoor_travel',type:'向量索引 · IVF_PQ',metric:'Cosine',status:'可用',progress:100},{key:'2',name:'traffic_video_fts',dataset:'traffic_video_events',type:'全文索引',metric:'BM25',status:'构建中',progress:62}]} columns={[{title:'索引名称',dataIndex:'name'},{title:'所属数据集',dataIndex:'dataset'},{title:'索引类型',dataIndex:'type'},{title:'距离 / 排序',dataIndex:'metric'},{title:'构建进度',dataIndex:'progress',render:v=><Progress percent={v} size="small"/>},{title:'状态',dataIndex:'status',render:v=><Tag>{v}</Tag>},{title:'操作',render:()=> <Button type="link">管理</Button>}]} /></Card></>
+}
+function Playground() {
+ const [query,setQuery]=useState('秋季云南山区的徒步旅行视频')
+ const [searched,setSearched]=useState(false)
+ return <><Heading title="检索实验室" sub="验证多模态向量检索、全文检索和混合召回效果"/><Row gutter={16}><Col xs={24} xl={8}><Card title="检索配置"><Form layout="vertical"><Form.Item label="查询模态"><Select defaultValue="text" options={['文本','图片','视频','音频'].map(v=>({value:v,label:v}))}/></Form.Item><Form.Item label="检索策略"><Select defaultValue="hybrid" options={[{value:'vector',label:'向量检索'},{value:'keyword',label:'全文检索'},{value:'hybrid',label:'混合检索'}]}/></Form.Item><Form.Item label="目标数据集"><Select defaultValue="outdoor_travel" options={datasets.map(d=>({value:d.name,label:d.name}))}/></Form.Item><Form.Item label="Top K"><InputNumber min={1} max={100} defaultValue={10} style={{width:'100%'}}/></Form.Item><Button type="primary" block onClick={()=>setSearched(true)}>执行检索</Button></Form></Card></Col><Col xs={24} xl={16}><Card title="查询输入"><Input.TextArea rows={4} value={query} onChange={e=>setQuery(e.target.value)}/><Text type="secondary">当前为交互原型，查询结果使用演示数据。</Text></Card><Card title="检索结果" className="section-row">{searched?<Alert type="warning" message="当前结果为静态演示，尚未连接真实检索 API。"/>:<Empty description="输入查询条件并执行检索"/>}</Card></Col></Row></>
+}
+function AdminPage({page}:{page:'apis'|'tenants'|'monitoring'}) {
+ const c={apis:['服务与 API','管理服务端点、API Key 和调用情况'],tenants:['租户与权限','管理租户、工作空间、项目和访问控制'],monitoring:['运维监控','服务健康、请求性能、任务状态和运行日志']}[page]
+ return <><Heading title={c[0]} sub={c[1]} extra={<Tag color="warning">规划中</Tag>}/><Alert type="info" showIcon message="该模块当前为页面框架，真实管理接口和权限模型尚未接入。"/><Card className="section-row"><Empty description="暂无可展示的真实数据"/></Card></>
+}
 export default function App() {
-  const [page, setPage] = useState<PageKey>('overview')
-  const [collapsed, setCollapsed] = useState(false)
-  const title = useMemo(() => ({ overview:'总览', datasets:'数据集管理', indexes:'索引管理', playground:'检索实验室', ingestion:'数据接入', apis:'服务与 API', tenants:'租户与权限', monitoring:'运维监控' })[page], [page])
-  const renderPage = () => {
-    switch(page) {
-      case 'overview': return <Overview />
-      case 'datasets': return <Datasets />
-      case 'indexes': return <Indexes />
-      case 'playground': return <Playground />
-      case 'ingestion': return <Ingestion />
-      case 'apis': case 'tenants': case 'monitoring': return <GenericAdmin page={page} />
-    }
-  }
-  return <Layout className="app-shell">
-    <Sider trigger={null} collapsible collapsed={collapsed} width={248} className="side-nav">
-      <div className="brand"><div className="brand-mark"><SearchOutlined /></div>{!collapsed && <div><div className="brand-name">MRE Console</div><div className="brand-caption">MULTIMODAL RETRIEVAL</div></div>}</div>
-      <Menu theme="light" mode="inline" selectedKeys={[page]} items={menuItems} onClick={({key})=>setPage(key as PageKey)} className="main-menu" />
-      {!collapsed && <div className="sider-bottom"><div className="engine-status"><Badge status="success" /><span>引擎服务状态正常</span></div><Text type="secondary">版本 0.1.0 · Preview</Text></div>}
-    </Sider>
-    <Layout>
-      <Header className="top-header"><Space><Button type="text" icon={collapsed?<MenuUnfoldOutlined/>:<MenuFoldOutlined/>} onClick={()=>setCollapsed(!collapsed)} /><Text type="secondary">控制台</Text><Text type="secondary">/</Text><Text strong>{title}</Text></Space><Space><Tag color="blue">开发环境</Tag><Avatar size="small" style={{background:'#e8edff',color:'#315efb'}}>A</Avatar><Text>Admin</Text><Button type="text" icon={<SettingOutlined />} /></Space></Header>
-      <Content className="main-content">{renderPage()}<div className="footer-note">Multimodal Retrieval Engine · Built with LanceDB & FastAPI</div></Content>
-    </Layout>
-  </Layout>
+ const [page,setPage]=useState<PageKey>('overview')
+ const [collapsed,setCollapsed]=useState(false)
+ const [selected,setSelected]=useState<Dataset|null>(null)
+ const [drawer,setDrawer]=useState(false)
+ const [template,setTemplate]=useState('outdoor')
+ const title=useMemo(()=>({overview:'平台总览',datasets:'数据集管理',templates:'导入模板',ingestion:'导入任务',indexes:'索引管理',playground:'检索实验室',apis:'服务与 API',tenants:'租户与权限',monitoring:'运维监控'}[page]),[page])
+ const startImport=(key:string)=>{setTemplate(key);setDrawer(true)}
+ const content=selected?<DatasetDetail dataset={selected} onBack={()=>setSelected(null)}/>:page==='overview'?<Overview/>:page==='datasets'?<DatasetsPage onOpen={setSelected}/>:page==='templates'?<TemplatesPage onImport={startImport}/>:page==='ingestion'?<IngestionPage onCreate={()=>startImport('outdoor')}/>:page==='indexes'?<Indexes/>:page==='playground'?<Playground/>:<AdminPage page={page as 'apis'|'tenants'|'monitoring'}/>
+ return <Layout className="app-shell"><Sider trigger={null} collapsible collapsed={collapsed} width={248} className="side-nav"><div className="brand"><div className="brand-mark"><SearchOutlined/></div>{!collapsed&&<div><div className="brand-name">MRE Console</div><div className="brand-caption">多模态检索引擎</div></div>}</div><Menu theme="light" mode="inline" selectedKeys={[selected?'datasets':page]} items={menuItems} onClick={({key})=>{setSelected(null);setPage(key as PageKey)}} className="main-menu"/>{!collapsed&&<div className="sider-bottom"><div className="engine-status"><Badge status="success"/>引擎服务状态正常</div><Text type="secondary">版本 0.2.0 · 产品原型</Text></div>}</Sider><Layout><Header className="top-header"><Space><Button type="text" icon={collapsed?<MenuUnfoldOutlined/>:<MenuFoldOutlined/>} onClick={()=>setCollapsed(!collapsed)}/><Text type="secondary">控制台</Text><Text type="secondary">/</Text><Text strong>{selected?'数据集详情':title}</Text></Space><Space><Tag color="blue">开发环境</Tag><Avatar size="small" style={{background:'#e8edff',color:'#315efb'}}>A</Avatar><Text>管理员</Text><Button type="text" icon={<SettingOutlined/>}/></Space></Header><Content className="main-content">{content}<div className="footer-note">多模态检索引擎 · LanceDB + FastAPI</div></Content></Layout><ImportDrawer open={drawer} template={template} onClose={()=>setDrawer(false)}/></Layout>
 }
