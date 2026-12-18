@@ -4,7 +4,7 @@ import {
   Select, Space, Spin, Tag, Typography, Upload, message,
 } from "antd";
 import {
-  AppstoreOutlined, DeleteOutlined, EditOutlined, FilterOutlined,
+  DeleteOutlined, EditOutlined, FilterOutlined,
   PlusOutlined, SearchOutlined, TagsOutlined, UploadOutlined,
 } from "@ant-design/icons";
 import type { UploadFile, UploadProps } from "antd";
