@@ -114,6 +114,28 @@ export default function Assets() {
   }, [datasetId, info?.count]);
 
   useEffect(() => {
+    if (!datasetId) { setSemanticJob(undefined); return; }
+    let active = true;
+    let timer: number | undefined;
+    const refreshJob = async () => {
+      try {
+        const jobs = await request<SemanticJob[]>(
+          root + "/" + datasetId + "/semantic-index/jobs?limit=1",
+        );
+        const latest = jobs[0];
+        if (active && latest) setSemanticJob(latest);
+        if (active && latest && ["queued", "running", "retrying"].includes(latest.status)) {
+          timer = window.setTimeout(() => void refreshJob(), 1000);
+        }
+      } catch {
+        if (active) setSemanticJob(undefined);
+      }
+    };
+    void refreshJob();
+    return () => { active = false; if (timer !== undefined) window.clearTimeout(timer); };
+  }, [datasetId]);
+
+  useEffect(() => {
     if (!reference) { setReferenceUrl(""); return; }
     const url = URL.createObjectURL(reference);
     setReferenceUrl(url);
