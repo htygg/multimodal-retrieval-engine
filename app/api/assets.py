@@ -563,8 +563,8 @@ def semantic_index_status(
 ):
     provider = get_embedding_provider()
     row = db.execute(
-        "SELECT model,dimension,table_name,indexed_count,updated_at "
-        "FROM semantic_indexes WHERE dataset_id=?",
+        "SELECT model,dimension,table_name,indexed_count,is_stale,updated_at "
+        "FROM semantic_indexes WHERE dataset_id=?,
         (dataset_id,),
     ).fetchone()
     return {
@@ -575,10 +575,15 @@ def semantic_index_status(
         "indexed_count": row["indexed_count"] if row else 0,
         "total_count": images.count_rows(),
         "updated_at": row["updated_at"] if row else None,
-        "ready": bool(row and row["indexed_count"] == images.count_rows()),
+        "ready": bool(
+            row and not row["is_stale"] and row["indexed_count"] == images.count_rows()
+        ),
         "needs_rebuild": bool(
-            row and provider and (
-                row["model"] != provider.model or row["dimension"] != provider.dimension
+            row and (
+                row["is_stale"] or row["indexed_count"] != images.count_rows()
+                or (provider and (
+                    row["model"] != provider.model or row["dimension"] != provider.dimension
+                ))
             )
         ),
     }
