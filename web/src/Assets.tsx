@@ -191,6 +191,23 @@ export default function Assets() {
     finally { setBusy(false); }
   }
 
+  async function batchDelete() {
+    if (!selectedIds.length) return;
+    setBusy(true);
+    try {
+      const result = await request<{ deleted: number }>(root + "/" + datasetId + "/images/batch-delete", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ image_ids: selectedIds }),
+      });
+      message.success("已删除 " + result.deleted + " 张图片");
+      setSelectedIds([]);
+      setSelected(undefined);
+      await loadWorkspace();
+      await loadDatasets();
+    } catch (e) { message.error(e instanceof Error ? e.message : String(e)); }
+    finally { setBusy(false); }
+  }
+
   const uploadProps: UploadProps = {
     multiple: true, accept: "image/jpeg,image/png,image/webp", fileList: files,
     beforeUpload: (file) => { setFiles((old) => [...old, { uid: file.uid, name: file.name, status: "done", originFileObj: file }]); return false; },
@@ -243,6 +260,9 @@ export default function Assets() {
             <Space wrap>
               <Button icon={<UploadOutlined />} type="primary" onClick={() => setUploadOpen(true)} disabled={!current || current.status === "已归档"}>导入图片</Button>
               <Button icon={<TagsOutlined />} disabled={!selectedIds.length} onClick={() => setBatchOpen(true)}>批量编辑 ({selectedIds.length})</Button>
+              <Popconfirm title="批量删除选中图片？" description={"将删除 " + selectedIds.length + " 张图片，且无法撤销。"} okText="确认删除" okButtonProps={{ danger: true }} onConfirm={() => void batchDelete()}>
+                <Button danger icon={<DeleteOutlined />} disabled={!selectedIds.length}>批量删除</Button>
+              </Popconfirm>
             </Space>
           </div>
           {info && (
