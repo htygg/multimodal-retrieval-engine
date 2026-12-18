@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import re
 from collections.abc import Iterable
+from threading import Lock
 from typing import Any
 
 import lancedb
@@ -31,7 +32,21 @@ def semantic_schema(dimension: int) -> pa.Schema:
     )
 
 
+_rebuild_lock = Lock()
+
+
 def rebuild_semantic_table(
+    uri: str,
+    name: str,
+    dimension: int,
+    batches: Iterable[list[dict[str, Any]]],
+) -> int:
+    """Serialize in-process rebuilds; multi-process coordination is not provided."""
+    with _rebuild_lock:
+        return _rebuild_semantic_table(uri, name, dimension, batches)
+
+
+def _rebuild_semantic_table(
     uri: str,
     name: str,
     dimension: int,
