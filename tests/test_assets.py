@@ -1,6 +1,8 @@
 import sqlite3
 from io import BytesIO
 
+import lancedb
+import pyarrow as pa
 from fastapi.testclient import TestClient
 from PIL import Image
 
@@ -110,3 +112,129 @@ def test_catalog_stats_schema_migration(tmp_path, monkeypatch):
         assert overview.json()["record_count"] == 1
         row = client.get("/api/v1/datasets").json()[0]
         assert row["partition_count"] == 1
+
+
+
+def test_dataset_lifecycle_and_image_tags(tmp_path, monkeypatch):
+    monkeypatch.setattr(get_settings(), "asset_root", str(tmp_path))
+    url = "/api/v1/datasets"
+    with TestClient(create_app()) as client:
+        created = client.post(
+            url, json={"project": "vision", "name": "traffic", "description": "initial"}
+        )
+        assert created.status_code == 201, created.text
+        dataset_id = created.json()["id"]
+        path = url + "/" + dataset_id
+
+        renamed = client.patch(
+            path, json={"name": "traffic-v2", "description": "updated", "owner": "tester"}
+        )
+        assert renamed.status_code == 200, renamed.text
+        assert renamed.json()["name"] == "traffic-v2"
+        assert renamed.json()["owner"] == "tester"
+
+        uploaded = client.post(
+            path + "/images",
+            files=picture("orange"),
+            data={"scene": "vehicle", "tags": '["car","daytime"]', "caption": "orange car"},
+        )
+        assert uploaded.status_code == 200, uploaded.text
+        image_id = uploaded.json()["id"]
+        assert {row["name"] for row in client.get(path + "/tags").json()} >= {"car", "daytime"}
+
+        searched = client.post(path + "/search", data={"tags": "car"}).json()
+        assert len(searched) == 1
+        assert searched[0]["tags"] == ["car", "daytime"]
+
+        edited = client.patch(
+            path + "/images/" + image_id,
+            json={"scene": "night_road", "tags": ["car", "night"], "caption": "night car"},
+        )
+        assert edited.status_code == 200, edited.text
+        tagged = client.post(path + "/search", data={"tags": "night"}).json()
+        assert tagged[0]["scene"] == "night_road"
+
+        batch = client.post(
+            path + "/images/batch-update",
+            json={"image_ids": [image_id], "tags": ["reviewed", "high_quality"]},
+        )
+        assert batch.status_code == 200 and batch.json()["updated"] == 1
+
+        archived = client.post(path + "/archive")
+        assert archived.status_code == 200
+        blocked_upload = client.post(
+            path + "/images", files=picture("purple"), data={"scene": "test"}
+        )
+        assert blocked_upload.status_code == 409
+        assert client.post(path + "/restore").status_code == 200
+
+        second_upload = client.post(
+            path + "/images",
+            files=picture("pink"),
+            data={"scene": "vehicle", "tags": '["car"]'},
+        )
+        second_id = second_upload.json()["id"]
+        batch_deleted = client.post(
+            path + "/images/batch-delete", json={"image_ids": [second_id]}
+        )
+        assert batch_deleted.status_code == 200
+        assert batch_deleted.json()["deleted"] == 1
+
+        deleted_image = client.delete(path + "/images/" + image_id)
+        assert deleted_image.status_code == 204
+        assert client.get(path).json()["count"] == 0
+
+        deleted_dataset = client.delete(path)
+        assert deleted_dataset.status_code == 204
+        assert all(row["id"] != dataset_id for row in client.get(url).json())
+        assert client.get(path).status_code == 404
+
+
+
+def test_v2_lance_table_migrates_to_tags_schema(tmp_path, monkeypatch):
+    monkeypatch.setattr(get_settings(), "asset_root", str(tmp_path))
+    url = "/api/v1/datasets"
+    with TestClient(create_app()) as client:
+        created = client.post(
+            url, json={"project": "legacy", "name": "v2-assets"}
+        ).json()
+        dataset_id = created["id"]
+        store = lancedb.connect(str(tmp_path / "images"))
+        store.drop_table("images_v3_" + dataset_id, ignore_missing=True)
+        old_schema = pa.schema(
+            [
+                ("id", pa.string()),
+                ("filename", pa.string()),
+                ("scene", pa.string()),
+                ("caption", pa.string()),
+                ("width", pa.int32()),
+                ("height", pa.int32()),
+                ("thumbnail", pa.binary()),
+                ("original", pa.binary()),
+                ("vector", pa.list_(pa.float32(), 192)),
+            ]
+        )
+        old_table = store.create_table("images_v2_" + dataset_id, schema=old_schema)
+        raw = picture("cyan")["file"][1]
+        old_table.add(
+            [{
+                "id": "a" * 64,
+                "filename": "legacy.png",
+                "scene": "legacy-scene",
+                "caption": "legacy image",
+                "width": 40,
+                "height": 30,
+                "thumbnail": raw,
+                "original": raw,
+                "vector": [0.0] * 192,
+            }]
+        )
+
+        detail = client.get(url + "/" + dataset_id)
+        assert detail.status_code == 200, detail.text
+        results = client.post(url + "/" + dataset_id + "/search").json()
+        assert len(results) == 1
+        assert results[0]["filename"] == "legacy.png"
+        assert results[0]["tags"] == []
+        assert "tags" in detail.json()["fields"]
+        assert "images_v2_" + dataset_id not in store.table_names()

@@ -20,7 +20,7 @@ from app.core.config import get_settings
 router = APIRouter(prefix="/datasets", tags=["Image datasets"])
 write_lock = Lock()
 LEGACY_PREFIX = "images_"
-TABLE_PREFIX = "images_v2_"
+TABLE_PREFIX = "images_v3_"
 FEATURE_VERSION = "color-spatial-v2"
 
 schema = pa.schema(
@@ -28,6 +28,7 @@ schema = pa.schema(
         ("id", pa.string()),
         ("filename", pa.string()),
         ("scene", pa.string()),
+        ("tags", pa.list_(pa.string())),
         ("caption", pa.string()),
         ("width", pa.int32()),
         ("height", pa.int32()),
@@ -36,7 +37,7 @@ schema = pa.schema(
         ("vector", pa.list_(pa.float32(), 192)),
     ]
 )
-columns = schema.names[:6]
+columns = schema.names[:7]
 
 
 class Dataset(BaseModel):
@@ -44,6 +45,35 @@ class Dataset(BaseModel):
     project: str = Field(min_length=1, max_length=80)
     name: str = Field(min_length=1, max_length=100)
     description: str = Field(default="", max_length=500)
+    owner: str = Field(default="", max_length=100)
+
+
+class DatasetUpdate(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    name: str | None = Field(default=None, min_length=1, max_length=100)
+    description: str | None = Field(default=None, max_length=500)
+    owner: str | None = Field(default=None, max_length=100)
+
+
+class ImageUpdate(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    scene: str | None = Field(default=None, min_length=1, max_length=80)
+    tags: list[str] | None = Field(default=None, max_length=30)
+    caption: str | None = Field(default=None, max_length=500)
+
+
+class BatchImageUpdate(ImageUpdate):
+    image_ids: list[str] = Field(min_length=1, max_length=500)
+
+
+class BatchImageDelete(BaseModel):
+    image_ids: list[str] = Field(min_length=1, max_length=500)
+
+
+def _ensure_column(db, table_name: str, column_name: str, definition: str):
+    existing = {row["name"] for row in db.execute(f"PRAGMA table_info({table_name})")}
+    if column_name not in existing:
+        db.execute(f"ALTER TABLE {table_name} ADD COLUMN {column_name} {definition}")
 
 
 def catalog():
@@ -55,6 +85,15 @@ def catalog():
             """CREATE TABLE IF NOT EXISTS datasets(
             id TEXT PRIMARY KEY, project TEXT, name TEXT, description TEXT,
             created TEXT DEFAULT CURRENT_TIMESTAMP, UNIQUE(project,name))"""
+        )
+        _ensure_column(db, "datasets", "owner", "TEXT NOT NULL DEFAULT ''")
+        _ensure_column(db, "datasets", "status", "TEXT NOT NULL DEFAULT 'active'")
+        _ensure_column(db, "datasets", "updated", "TEXT")
+        db.execute(
+            """CREATE TABLE IF NOT EXISTS dataset_tags(
+            dataset_id TEXT NOT NULL, name TEXT NOT NULL, category TEXT NOT NULL DEFAULT '',
+            color TEXT NOT NULL DEFAULT 'blue', source TEXT NOT NULL DEFAULT 'manual',
+            created TEXT DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(dataset_id,name))"""
         )
         db.execute(
             """CREATE TABLE IF NOT EXISTS dataset_stats(
@@ -144,6 +183,17 @@ def _dataset_table(dataset_id: str):
     if target in names:
         return db.open_table(target)
 
+    previous = "images_v2_" + dataset_id
+    if previous in names:
+        old = db.open_table(previous)
+        new = db.create_table(target, schema=schema)
+        old_rows = old.search().limit(None).to_list()
+        migrated = [{**row, "tags": row.get("tags") or []} for row in old_rows]
+        if migrated:
+            new.add(migrated)
+        db.drop_table(previous, ignore_missing=True)
+        return new
+
     legacy = LEGACY_PREFIX + dataset_id
     if legacy in names:
         old = db.open_table(legacy)
@@ -155,7 +205,7 @@ def _dataset_table(dataset_id: str):
         for row in old_rows:
             with Image.open(BytesIO(row["original"])) as source:
                 feature = _features(ImageOps.exif_transpose(source).convert("RGB"))
-            migrated.append({**row, "vector": feature})
+            migrated.append({**row, "tags": [], "vector": feature})
         if migrated:
             new.add(migrated)
         return new
@@ -164,15 +214,24 @@ def _dataset_table(dataset_id: str):
 
 
 def table(dataset_id: str, db=Depends(catalog)):
-    if not db.execute("SELECT 1 FROM datasets WHERE id=?", (dataset_id,)).fetchone():
+    row = db.execute("SELECT status FROM datasets WHERE id=?", (dataset_id,)).fetchone()
+    if row is None or row["status"] in ("deleted", "deleting"):
         raise HTTPException(404, "数据集不存在")
     return _dataset_table(dataset_id)
+
+
+def ensure_writable(dataset_id: str, db):
+    row = db.execute("SELECT status FROM datasets WHERE id=?", (dataset_id,)).fetchone()
+    if row is None or row["status"] in ("deleted", "deleting"):
+        raise HTTPException(404, "数据集不存在")
+    if row["status"] != "active":
+        raise HTTPException(409, "数据集当前为只读状态，不能修改")
 
 
 @router.get("")
 def datasets(db=Depends(catalog)):
     result = []
-    for row in db.execute("SELECT * FROM datasets ORDER BY rowid DESC"):
+    for row in db.execute("SELECT * FROM datasets WHERE status != 'deleted' ORDER BY rowid DESC"):
         item = dict(row)
         images = _dataset_table(item["id"])
         stat = db.execute(
@@ -205,7 +264,10 @@ def datasets(db=Depends(catalog)):
         item["table"] = images.name
         item["storage_bytes"] = storage_bytes
         item["modalities"] = ["图片"] if item["count"] else []
-        item["status"] = "可用" if item["count"] else "空数据集"
+        if item.get("status") == "archived":
+            item["status"] = "已归档"
+        else:
+            item["status"] = "可用" if item["count"] else "空数据集"
         result.append(item)
     return result
 
@@ -216,13 +278,119 @@ def create(data: Dataset, db=Depends(catalog)):
     try:
         with db:
             db.execute(
-                "INSERT INTO datasets(id,project,name,description) VALUES(?,?,?,?)",
-                (key, data.project, data.name, data.description),
+                "INSERT INTO datasets(id,project,name,description,owner) VALUES(?,?,?,?,?)",
+                (key, data.project, data.name, data.description, data.owner),
             )
             _dataset_table(key)
     except sqlite3.IntegrityError as exc:
         raise HTTPException(409, "同一项目下数据集名称已存在") from exc
-    return {"id": key, **data.model_dump()}
+    return {"id": key, **data.model_dump(), "status": "active"}
+
+
+@router.patch("/{dataset_id}")
+def update_dataset(dataset_id: str, data: DatasetUpdate, db=Depends(catalog)):
+    current = db.execute(
+        "SELECT * FROM datasets WHERE id=? AND status != 'deleted'", (dataset_id,)
+    ).fetchone()
+    if current is None:
+        raise HTTPException(404, "数据集不存在")
+    values = {
+        key: value
+        for key, value in data.model_dump(exclude_unset=True).items()
+        if value is not None
+    }
+    if not values:
+        return dict(current)
+    assignments = ", ".join(f"{key}=?" for key in values)
+    try:
+        db.execute(
+            f"UPDATE datasets SET {assignments}, updated=CURRENT_TIMESTAMP WHERE id=?",
+            (*values.values(), dataset_id),
+        )
+        db.commit()
+    except sqlite3.IntegrityError as exc:
+        raise HTTPException(409, "同一项目下数据集名称已存在") from exc
+    return dict(db.execute("SELECT * FROM datasets WHERE id=?", (dataset_id,)).fetchone())
+
+
+@router.delete("/{dataset_id}", status_code=204)
+def delete_dataset(dataset_id: str, db=Depends(catalog)):
+    row = db.execute(
+        "SELECT id FROM datasets WHERE id=? AND status != 'deleted'", (dataset_id,)
+    ).fetchone()
+    if row is None:
+        raise HTTPException(404, "数据集不存在")
+    images = _dataset_table(dataset_id)
+    table_name = images.name
+    db.execute(
+        "UPDATE datasets SET status='deleting', updated=CURRENT_TIMESTAMP WHERE id=?",
+        (dataset_id,),
+    )
+    db.commit()
+    store = storage()
+    for candidate in (table_name, "images_v2_" + dataset_id, LEGACY_PREFIX + dataset_id):
+        store.drop_table(candidate, ignore_missing=True)
+    db.execute("DELETE FROM dataset_tags WHERE dataset_id=?", (dataset_id,))
+    db.execute("DELETE FROM dataset_stats WHERE dataset_id=?", (dataset_id,))
+    db.execute("DELETE FROM datasets WHERE id=?", (dataset_id,))
+    db.commit()
+    return Response(status_code=204)
+
+
+@router.post("/{dataset_id}/archive")
+def archive_dataset(dataset_id: str, db=Depends(catalog)):
+    result = db.execute(
+        """UPDATE datasets SET status='archived', updated=CURRENT_TIMESTAMP
+        WHERE id=? AND status='active'""",
+        (dataset_id,),
+    )
+    db.commit()
+    if result.rowcount == 0:
+        raise HTTPException(404, "可归档的数据集不存在")
+    return {"id": dataset_id, "status": "archived"}
+
+
+@router.post("/{dataset_id}/restore")
+def restore_dataset(dataset_id: str, db=Depends(catalog)):
+    result = db.execute(
+        """UPDATE datasets SET status='active', updated=CURRENT_TIMESTAMP
+        WHERE id=? AND status='archived'""",
+        (dataset_id,),
+    )
+    db.commit()
+    if result.rowcount == 0:
+        raise HTTPException(404, "可恢复的数据集不存在")
+    return {"id": dataset_id, "status": "active"}
+
+
+@router.get("/{dataset_id}/tags")
+def list_tags(dataset_id: str, db=Depends(catalog), images=Depends(table)):
+    rows = db.execute(
+        """SELECT name,category,color,source FROM dataset_tags
+        WHERE dataset_id=? ORDER BY category,name""",
+        (dataset_id,),
+    ).fetchall()
+    return [dict(row) for row in rows]
+
+
+@router.post("/{dataset_id}/tags", status_code=201)
+def create_tag(dataset_id: str, data: dict, db=Depends(catalog), images=Depends(table)):
+    name = str(data.get("name", "")).strip()
+    if not name or len(name) > 64:
+        raise HTTPException(422, "标签名称不能为空且不能超过 64 个字符")
+    category = str(data.get("category", "")).strip()[:64]
+    color = str(data.get("color", "blue")).strip()[:24]
+    db.execute(
+        """INSERT OR IGNORE INTO dataset_tags
+        (dataset_id,name,category,color,source) VALUES(?,?,?,?,?)""",
+        (dataset_id, name, category, color, "manual"),
+    )
+    db.commit()
+    row = db.execute(
+        "SELECT name,category,color,source FROM dataset_tags WHERE dataset_id=? AND name=?",
+        (dataset_id, name),
+    ).fetchone()
+    return dict(row)
 
 
 def decode(file):
@@ -243,12 +411,27 @@ def decode(file):
 def ingest(
     file: UploadFile,
     scene: str = Form(max_length=80),
+    tags: str = Form("[]", max_length=2000),
     caption: str = Form("", max_length=500),
     images=Depends(table),
     db=Depends(catalog),
 ):
+    ensure_writable(images.name.removeprefix(TABLE_PREFIX), db)
     if not scene.strip():
         raise HTTPException(422, "请填写场景")
+    try:
+        parsed_tags = json.loads(tags)
+        if (
+            not isinstance(parsed_tags, list)
+            or len(parsed_tags) > 30
+            or any(not isinstance(tag, str) for tag in parsed_tags)
+        ):
+            raise ValueError("invalid tags")
+        parsed_tags = list(dict.fromkeys(tag.strip() for tag in parsed_tags if tag.strip()))
+        if any(len(tag) > 64 for tag in parsed_tags):
+            raise ValueError("tag too long")
+    except (ValueError, json.JSONDecodeError) as exc:
+        raise HTTPException(422, "标签格式不正确") from exc
     raw, image, vector = decode(file)
     key = hashlib.sha256(raw).hexdigest()
     width, height = image.size
@@ -259,6 +442,7 @@ def ingest(
         id=key,
         filename=file.filename,
         scene=scene.strip(),
+        tags=parsed_tags,
         caption=caption.strip(),
         width=width,
         height=height,
@@ -285,6 +469,11 @@ def ingest(
             scene_counts_json=excluded.scene_counts_json, updated_at=CURRENT_TIMESTAMP""",
             (dataset_id, len(raw), json.dumps(scene_counts, ensure_ascii=False)),
         )
+        for tag in parsed_tags:
+            db.execute(
+                "INSERT OR IGNORE INTO dataset_tags(dataset_id,name) VALUES(?,?)",
+                (dataset_id, tag),
+            )
         db.commit()
     return {"id": key, "duplicate": False}
 
@@ -330,6 +519,7 @@ def search(
     file: UploadFile | None = None,
     q: str = Form("", max_length=100),
     scene: str = Form("", max_length=80),
+    tags: str = Form("", max_length=1000),
     offset: int = Query(0, ge=0),
     limit: int = Query(24, ge=1, le=100),
     images=Depends(table),
@@ -353,6 +543,11 @@ def search(
             )
             + ")"
         )
+    if tags.strip():
+        selected_tags = [tag.strip() for tag in tags.split(",") if tag.strip()]
+        for tag in selected_tags[:10]:
+            safe_tag = tag.replace("'", "''")
+            filters.append(f"array_has(tags, '{safe_tag}')")
     if filters:
         query = query.where(" AND ".join(filters))
 
@@ -360,11 +555,132 @@ def search(
     results = []
     for row in rows:
         item = {key: row.get(key) for key in columns}
+        item["tags"] = item.get("tags") or []
         if reference_vector:
             item.update(_similarity(reference_vector, row["vector"]))
             item["distance"] = round(_distance(reference_vector, row["vector"]), 5)
         results.append(item)
     return results
+
+
+@router.patch("/{dataset_id}/images/{key}")
+def update_image(
+    dataset_id: str, key: str, data: ImageUpdate,
+    images=Depends(table), db=Depends(catalog),
+):
+    ensure_writable(dataset_id, db)
+    if len(key) != 64 or not all(char in "0123456789abcdef" for char in key):
+        raise HTTPException(404, "图片不存在")
+    changes = data.model_dump(exclude_unset=True)
+    if not changes:
+        raise HTTPException(422, "至少提供一个需要修改的字段")
+    if "tags" in changes:
+        tags = changes["tags"] or []
+        if len(tags) > 30 or any(not tag.strip() or len(tag) > 64 for tag in tags):
+            raise HTTPException(422, "标签最多 30 个，每个标签不能为空且不超过 64 个字符")
+        changes["tags"] = list(dict.fromkeys(tag.strip() for tag in tags))
+    if "scene" in changes and not (changes["scene"] or "").strip():
+        raise HTTPException(422, "场景不能为空")
+    if images.count_rows("id = '" + key + "'") == 0:
+        raise HTTPException(404, "图片不存在")
+    images.update(where="id = '" + key + "'", values=changes)
+    for tag in changes.get("tags", []):
+        db.execute(
+            "INSERT OR IGNORE INTO dataset_tags(dataset_id,name) VALUES(?,?)",
+            (dataset_id, tag),
+        )
+    _refresh_stats(images, dataset_id, db)
+    return {"id": key, **changes}
+
+
+@router.post("/{dataset_id}/images/batch-update")
+def batch_update_images(
+    dataset_id: str, data: BatchImageUpdate,
+    images=Depends(table), db=Depends(catalog),
+):
+    ensure_writable(dataset_id, db)
+    changes = data.model_dump(exclude={"image_ids"}, exclude_unset=True)
+    if not changes:
+        raise HTTPException(422, "至少提供一个需要修改的字段")
+    if "tags" in changes:
+        tags = changes["tags"] or []
+        if len(tags) > 30 or any(not tag.strip() or len(tag) > 64 for tag in tags):
+            raise HTTPException(422, "标签最多 30 个，每个标签不能为空且不超过 64 个字符")
+        changes["tags"] = list(dict.fromkeys(tag.strip() for tag in tags))
+    if "scene" in changes and not (changes["scene"] or "").strip():
+        raise HTTPException(422, "场景不能为空")
+    safe_ids = [
+        value for value in data.image_ids
+        if len(value) == 64 and all(char in "0123456789abcdef" for char in value)
+    ]
+    updated = 0
+    for image_id in safe_ids:
+        if images.count_rows("id = '" + image_id + "'"):
+            images.update(where="id = '" + image_id + "'", values=changes)
+            updated += 1
+    for tag in changes.get("tags", []):
+        db.execute(
+            "INSERT OR IGNORE INTO dataset_tags(dataset_id,name) VALUES(?,?)",
+            (dataset_id, tag),
+        )
+    _refresh_stats(images, dataset_id, db)
+    return {"updated": updated}
+
+
+@router.delete("/{dataset_id}/images/{key}", status_code=204)
+def delete_image(dataset_id: str, key: str, images=Depends(table), db=Depends(catalog)):
+    ensure_writable(dataset_id, db)
+    if len(key) != 64 or not all(char in "0123456789abcdef" for char in key):
+        raise HTTPException(404, "图片不存在")
+    rows = images.search().where("id = '" + key + "'").select(["original"]).limit(1).to_list()
+    if not rows:
+        raise HTTPException(404, "图片不存在")
+    deleted_bytes = len(rows[0]["original"] or b"")
+    images.delete("id = '" + key + "'")
+    _refresh_stats(images, dataset_id, db, storage_delta=-deleted_bytes)
+    return Response(status_code=204)
+
+
+@router.post("/{dataset_id}/images/batch-delete")
+def batch_delete_images(
+    dataset_id: str, data: BatchImageDelete, images=Depends(table), db=Depends(catalog)
+):
+    ensure_writable(dataset_id, db)
+    safe_ids = [
+        value for value in data.image_ids
+        if len(value) == 64 and all(char in "0123456789abcdef" for char in value)
+    ]
+    if not safe_ids:
+        raise HTTPException(422, "没有有效的图片 ID")
+    predicate = "id IN (" + ", ".join("'" + value + "'" for value in safe_ids) + ")"
+    rows = images.search().where(predicate).select(["original"]).limit(None).to_list()
+    if not rows:
+        return {"deleted": 0}
+    deleted_bytes = sum(len(row["original"] or b"") for row in rows)
+    images.delete(predicate)
+    _refresh_stats(images, dataset_id, db, storage_delta=-deleted_bytes)
+    return {"deleted": len(rows)}
+
+
+def _refresh_stats(images, dataset_id: str, db, storage_delta: int = 0):
+    rows = images.search().select(["scene"]).limit(None).to_list()
+    scenes = Counter(row["scene"] for row in rows)
+    stat = db.execute(
+        "SELECT storage_bytes FROM dataset_stats WHERE dataset_id=?", (dataset_id,)
+    ).fetchone()
+    if stat is None:
+        all_rows = images.search().select(["original"]).limit(None).to_list()
+        storage_bytes = sum(len(row["original"] or b"") for row in all_rows)
+    else:
+        storage_bytes = max(0, stat["storage_bytes"] + storage_delta)
+    db.execute(
+        """INSERT INTO dataset_stats(dataset_id,record_count,storage_bytes,scene_counts_json)
+        VALUES(?,?,?,?) ON CONFLICT(dataset_id) DO UPDATE SET
+        record_count=excluded.record_count, storage_bytes=excluded.storage_bytes,
+        scene_counts_json=excluded.scene_counts_json, updated_at=CURRENT_TIMESTAMP""",
+        (dataset_id, len(rows), storage_bytes, json.dumps(scenes, ensure_ascii=False)),
+    )
+    db.commit()
 
 
 @router.get("/{dataset_id}/images/{key}")
