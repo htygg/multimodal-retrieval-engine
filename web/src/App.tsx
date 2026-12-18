@@ -1,13 +1,12 @@
 import { useMemo, useState } from 'react'
 import {
   AppstoreOutlined, ApiOutlined, BarChartOutlined, CloudUploadOutlined,
-  CodeOutlined, DatabaseOutlined, DeploymentUnitOutlined, FileSearchOutlined,
-  FolderOpenOutlined, LockOutlined, MenuFoldOutlined, MenuUnfoldOutlined,
+  DatabaseOutlined, DeploymentUnitOutlined, FileSearchOutlined,
+  MenuFoldOutlined, MenuUnfoldOutlined,
   SearchOutlined, SettingOutlined, ShieldCheckOutlined, TeamOutlined,
-  ThunderboltOutlined, PlusOutlined, MoreOutlined, EyeOutlined, EditOutlined,
+  PlusOutlined, MoreOutlined, EditOutlined,
   MountainOutlined, FileImageOutlined, AudioOutlined, VideoCameraOutlined,
-  TableOutlined, ApartmentOutlined, SafetyCertificateOutlined, HistoryOutlined,
-  CheckCircleOutlined, ClockCircleOutlined, FilterOutlined, DownloadOutlined,
+  TableOutlined, FilterOutlined, DownloadOutlined,
 } from '@ant-design/icons'
 import {
   Alert, Avatar, Badge, Button, Card, Checkbox, Col, Descriptions, Divider,
