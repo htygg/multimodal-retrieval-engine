@@ -525,6 +525,73 @@ def search(
     return results
 
 
+@router.patch("/{dataset_id}/images/{key}")
+def update_image(dataset_id: str, key: str, data: ImageUpdate, images=Depends(table), db=Depends(catalog)):
+    if len(key) != 64 or not all(char in "0123456789abcdef" for char in key):
+        raise HTTPException(404, "图片不存在")
+    changes = data.model_dump(exclude_unset=True)
+    if not changes:
+        raise HTTPException(422, "至少提供一个需要修改的字段")
+    if "tags" in changes:
+        tags = changes["tags"] or []
+        if len(tags) > 30 or any(not tag.strip() or len(tag) > 64 for tag in tags):
+            raise HTTPException(422, "标签最多 30 个，每个标签不能为空且不超过 64 个字符")
+        changes["tags"] = list(dict.fromkeys(tag.strip() for tag in tags))
+    if "scene" in changes and not (changes["scene"] or "").strip():
+        raise HTTPException(422, "场景不能为空")
+    if images.count_rows("id = '" + key + "'") == 0:
+        raise HTTPException(404, "图片不存在")
+    images.update(where="id = '" + key + "'", values=changes)
+    _refresh_stats(images, dataset_id, db)
+    return {"id": key, **changes}
+
+
+@router.post("/{dataset_id}/images/batch-update")
+def batch_update_images(dataset_id: str, data: BatchImageUpdate, images=Depends(table), db=Depends(catalog)):
+    changes = data.model_dump(exclude={"image_ids"}, exclude_unset=True)
+    if not changes:
+        raise HTTPException(422, "至少提供一个需要修改的字段")
+    if "tags" in changes:
+        tags = changes["tags"] or []
+        if len(tags) > 30 or any(not tag.strip() or len(tag) > 64 for tag in tags):
+            raise HTTPException(422, "标签最多 30 个，每个标签不能为空且不超过 64 个字符")
+        changes["tags"] = list(dict.fromkeys(tag.strip() for tag in tags))
+    if "scene" in changes and not (changes["scene"] or "").strip():
+        raise HTTPException(422, "场景不能为空")
+    safe_ids = [value for value in data.image_ids if len(value) == 64 and all(char in "0123456789abcdef" for char in value)]
+    updated = 0
+    for image_id in safe_ids:
+        if images.count_rows("id = '" + image_id + "'"):
+            images.update(where="id = '" + image_id + "'", values=changes)
+            updated += 1
+    _refresh_stats(images, dataset_id, db)
+    return {"updated": updated}
+
+
+@router.delete("/{dataset_id}/images/{key}", status_code=204)
+def delete_image(dataset_id: str, key: str, images=Depends(table), db=Depends(catalog)):
+    if len(key) != 64 or not all(char in "0123456789abcdef" for char in key):
+        raise HTTPException(404, "图片不存在")
+    if images.count_rows("id = '" + key + "'") == 0:
+        raise HTTPException(404, "图片不存在")
+    images.delete("id = '" + key + "'")
+    _refresh_stats(images, dataset_id, db)
+    return Response(status_code=204)
+
+
+def _refresh_stats(images, dataset_id: str, db):
+    rows = images.search().select(["scene", "original"]).limit(None).to_list()
+    scenes = Counter(row["scene"] for row in rows)
+    db.execute(
+        """INSERT INTO dataset_stats(dataset_id,record_count,storage_bytes,scene_counts_json)
+        VALUES(?,?,?,?) ON CONFLICT(dataset_id) DO UPDATE SET
+        record_count=excluded.record_count, storage_bytes=excluded.storage_bytes,
+        scene_counts_json=excluded.scene_counts_json, updated_at=CURRENT_TIMESTAMP""",
+        (dataset_id, len(rows), sum(len(row["original"] or b"") for row in rows), json.dumps(scenes, ensure_ascii=False)),
+    )
+    db.commit()
+
+
 @router.get("/{dataset_id}/images/{key}")
 def preview(key: str, original: bool = False, images=Depends(table)):
     field = "original" if original else "thumbnail"
