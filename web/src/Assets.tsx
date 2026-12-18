@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   Alert, Button, Card, Checkbox, Empty, Form, Image, Input, Modal, Popconfirm, Popover,
-  Select, Space, Spin, Tag, Typography, Upload, message,
+  Progress, Select, Space, Spin, Tag, Typography, Upload, message,
 } from "antd";
 import {
   DeleteOutlined, EditOutlined, FilterOutlined,
@@ -13,6 +13,7 @@ import DatasetDetailDrawer from "./DatasetDetailDrawer";
 type Dataset = { id: string; project: string; name: string; description: string; owner?: string; count?: number; status?: string };
 type Info = { scenes: Record<string, number>; count: number; partition_count: number; version: number; table: string; feature_version: string; fields: Record<string, string> };
 type TagDef = { name: string; category: string; color: string; source: string };
+type SemanticJob = { id: string; status: string; total_count: number; processed_count: number; failed_count: number; retry_count: number; last_error?: string };
 type SemanticStatus = { enabled: boolean; configured: boolean; model?: string; dimension?: number; indexed_count: number; total_count: number; updated_at?: string; ready: boolean; needs_rebuild: boolean };
 type Hit = {
   id: string; filename: string; scene: string; tags: string[]; caption: string;
@@ -42,6 +43,7 @@ export default function Assets() {
   const [keyword, setKeyword] = useState("");
   const [searchMode, setSearchMode] = useState<"legacy" | "semantic">("legacy");
   const [semanticStatus, setSemanticStatus] = useState<SemanticStatus>();
+  const [semanticJob, setSemanticJob] = useState<SemanticJob>();
   const [reference, setReference] = useState<File>();
   const [referenceUrl, setReferenceUrl] = useState("");
   const [selected, setSelected] = useState<Hit>();
@@ -132,17 +134,38 @@ export default function Assets() {
     if (!datasetId) return;
     setBusy(true);
     try {
-      const result = await request<{ indexed_count: number; model: string; dimension: number }>(
-        root + "/" + datasetId + "/semantic-index/rebuild",
-        { method: "POST" },
+      const submitted = await request<{ job_id: string; status: string; total_count: number }>(
+        root + "/" + datasetId + "/semantic-index/rebuild", { method: "POST" },
       );
-      message.success("语义索引构建完成：" + result.indexed_count + " 张图片 · " + result.model);
+      let current: SemanticJob = {
+        id: submitted.job_id, status: submitted.status, total_count: submitted.total_count,
+        processed_count: 0, failed_count: 0, retry_count: 0,
+      };
+      setSemanticJob(current);
+      while (["queued", "running", "retrying"].includes(current.status)) {
+        await new Promise((resolve) => window.setTimeout(resolve, 1000));
+        current = await request<SemanticJob>(
+          root + "/" + datasetId + "/semantic-index/jobs/" + submitted.job_id,
+        );
+        setSemanticJob(current);
+      }
+      if (current.status === "completed") message.success("语义索引构建完成：" + current.processed_count + " 张图片");
+      else if (current.status === "cancelled") message.info("语义索引任务已取消");
+      else message.error("语义索引构建失败：" + (current.last_error || "未知错误"));
       const status = await request<SemanticStatus>(root + "/" + datasetId + "/semantic-index");
       setSemanticStatus(status);
       await loadWorkspace();
     } catch (e) {
       message.error(e instanceof Error ? e.message : String(e));
     } finally { setBusy(false); }
+  }
+
+  async function cancelSemanticIndex() {
+    if (!datasetId || !semanticJob) return;
+    try {
+      await request(root + "/" + datasetId + "/semantic-index/jobs/" + semanticJob.id + "/cancel", { method: "POST" });
+      message.info("已提交取消请求");
+    } catch (e) { message.error(e instanceof Error ? e.message : String(e)); }
   }
 
   async function createDataset(values: { project: string; name: string; description?: string }) {
@@ -360,6 +383,18 @@ export default function Assets() {
             <Alert type={semanticStatus.ready && !semanticStatus.needs_rebuild ? "success" : "info"} showIcon
               message={semanticStatus.ready && !semanticStatus.needs_rebuild ? "语义索引已就绪" : "需要构建语义索引"}
               description={semanticStatus.model + " · " + semanticStatus.dimension + " 维 · 已索引 " + semanticStatus.indexed_count + "/" + semanticStatus.total_count + " 张图片"} />
+          )}
+          {searchMode === "semantic" && semanticJob && ["queued", "running", "retrying"].includes(semanticJob.status) && (
+            <Alert type="info" showIcon message={"语义索引任务：" + semanticJob.status}
+              description={<div>
+                <Progress percent={semanticJob.total_count ? Math.round(semanticJob.processed_count / semanticJob.total_count * 100) : 100}
+                  status={semanticJob.status === "retrying" ? "exception" : "active"} />
+                <Typography.Text type="secondary">
+                  已处理 {semanticJob.processed_count}/{semanticJob.total_count} 张 · 重试 {semanticJob.retry_count} 次
+                  {semanticJob.last_error ? " · " + semanticJob.last_error : ""}
+                </Typography.Text>
+                <div style={{ marginTop: 8 }}><Button size="small" danger onClick={() => void cancelSemanticIndex()}>取消任务</Button></div>
+              </div>} />
           )}
           {reference && referenceUrl && (
             <Alert type="info" showIcon message="以图搜图" description={<Space><Image src={referenceUrl} width={72} height={54} style={{ objectFit: "contain" }} /><span>{reference.name} · {searchMode === "semantic" ? "使用多模态 Embedding 进行语义相似检索。" : "当前使用颜色与空间分布特征排序，不代表语义相似度。"}</span></Space>} />
