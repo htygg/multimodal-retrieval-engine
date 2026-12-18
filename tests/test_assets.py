@@ -149,7 +149,8 @@ def test_dataset_lifecycle_and_image_tags(tmp_path, monkeypatch):
             json={"scene": "night_road", "tags": ["car", "night"], "caption": "night car"},
         )
         assert edited.status_code == 200, edited.text
-        assert client.post(path + "/search", data={"tags": "night"}).json()[0]["scene"] == "night_road"
+        tagged = client.post(path + "/search", data={"tags": "night"}).json()
+        assert tagged[0]["scene"] == "night_road"
 
         batch = client.post(
             path + "/images/batch-update",
@@ -159,7 +160,10 @@ def test_dataset_lifecycle_and_image_tags(tmp_path, monkeypatch):
 
         archived = client.post(path + "/archive")
         assert archived.status_code == 200
-        assert client.post(path + "/images", files=picture("purple"), data={"scene": "test"}).status_code == 409
+        blocked_upload = client.post(
+            path + "/images", files=picture("purple"), data={"scene": "test"}
+        )
+        assert blocked_upload.status_code == 409
         assert client.post(path + "/restore").status_code == 200
 
         deleted_image = client.delete(path + "/images/" + image_id)
