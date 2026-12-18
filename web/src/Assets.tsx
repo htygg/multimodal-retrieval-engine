@@ -267,6 +267,8 @@ export default function Assets() {
           )}
           <Space wrap style={{ width: "100%" }}>
             <Input.Search allowClear placeholder="搜索文件名、场景或描述" value={keyword} onChange={(event) => setKeyword(event.target.value)} style={{ width: 280 }} />
+            <Button icon={<SearchOutlined />} onClick={() => document.getElementById("image-reference")?.click()}>以图搜图</Button>
+            <input id="image-reference" type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(event) => setReference(event.target.files?.[0])} />
             <Button icon={<FilterOutlined />} onClick={() => { setScene(""); setTags([]); setKeyword(""); setReference(undefined); }}>清除筛选</Button>
             <Button onClick={() => setSelectedIds(selectedIds.length === images.length ? [] : images.map((item) => item.id))}>
               {selectedIds.length === images.length && images.length ? "取消全选" : "全选当前结果"}
@@ -291,7 +293,10 @@ export default function Assets() {
                       <Typography.Text strong ellipsis style={{ display: "block", fontSize: 12 }} title={item.filename}>{item.filename}</Typography.Text>
                       <Tag color="blue" style={{ marginTop: 6 }}>{item.scene}</Tag>
                       <div style={{ minHeight: 23, marginTop: 3 }}>{(item.tags || []).slice(0, 3).map((tag) => <Tag key={tag}>{tag}</Tag>)}</div>
-                      {item.similarity !== undefined && <Typography.Text type="secondary" style={{ fontSize: 11 }}>相似度 {item.similarity.toFixed(1)}%</Typography.Text>}
+                      {item.similarity !== undefined && <div style={{ display: "grid", gap: 2 }}>
+                        <Typography.Text type="secondary" style={{ fontSize: 11 }}>综合 {item.similarity.toFixed(1)}%</Typography.Text>
+                        <Typography.Text type="secondary" style={{ fontSize: 10 }}>颜色 {item.color_similarity?.toFixed(1) ?? "-"}% · 空间 {item.spatial_similarity?.toFixed(1) ?? "-"}%</Typography.Text>
+                      </div>}
                     </div>
                   </div>
                 ))}
