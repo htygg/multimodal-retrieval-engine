@@ -528,12 +528,24 @@ def detail(dataset_id: str, images=Depends(table), db=Depends(catalog)):
     }
 
 
-def _image_mime(raw: bytes) -> str:
+def _embedding_image(raw: bytes) -> tuple[bytes, str]:
+    """Normalize accepted uploads to a provider-compatible JPEG under 3 MB."""
     try:
-        with Image.open(BytesIO(raw)) as image:
-            return Image.MIME.get(image.format or "", "image/jpeg")
-    except OSError:
-        return "image/jpeg"
+        with Image.open(BytesIO(raw)) as source:
+            image = ImageOps.exif_transpose(source).convert("RGB")
+            image.thumbnail((2048, 2048))
+            output = BytesIO()
+            image.save(output, "JPEG", quality=88, optimize=True)
+            quality = 80
+            while output.tell() > 2_900_000 and quality >= 55:
+                output = BytesIO()
+                image.save(output, "JPEG", quality=quality, optimize=True)
+                quality -= 8
+            if output.tell() > 2_900_000:
+                raise HTTPException(413, "图片压缩后仍超过语义模型的 3 MB 限制")
+            return output.getvalue(), "image/jpeg"
+    except OSError as exc:
+        raise HTTPException(422, "无法解析待生成语义向量的图片") from exc
 
 
 @router.get("/{dataset_id}/semantic-index")
@@ -586,10 +598,7 @@ def rebuild_dataset_semantic_index(
     try:
         for start in range(0, len(source_rows), batch_size):
             batch = source_rows[start : start + batch_size]
-            payload = [
-                (row["original"], _image_mime(row["original"]))
-                for row in batch
-            ]
+            payload = [_embedding_image(row["original"]) for row in batch]
             vectors = provider.embed_images(payload)
             if len(vectors) != len(batch):
                 raise EmbeddingProviderError("Embedding 返回向量数量与图片数量不一致")
@@ -639,6 +648,7 @@ def rebuild_dataset_semantic_index(
 
 @router.post("/{dataset_id}/search")
 def search(
+    dataset_id: str,
     file: UploadFile | None = None,
     q: str = Form("", max_length=100),
     scene: str = Form("", max_length=80),
@@ -646,7 +656,6 @@ def search(
     mode: str = Form("legacy", pattern="^(legacy|semantic)$"),
     offset: int = Query(0, ge=0),
     limit: int = Query(24, ge=1, le=100),
-    dataset_id: str = "",
     images=Depends(table),
     db=Depends(catalog),
 ):
@@ -668,7 +677,7 @@ def search(
         try:
             if file:
                 raw, _, _ = decode(file)
-                query_vector = provider.embed_images([(raw, file.content_type or _image_mime(raw))])[0]
+                query_vector = provider.embed_images([_embedding_image(raw)])[0]
             else:
                 query_vector = provider.embed_text(q.strip())
         except (EmbeddingProviderError, ValueError) as exc:
