@@ -497,6 +497,7 @@ def ingest(
                 "INSERT OR IGNORE INTO dataset_tags(dataset_id,name) VALUES(?,?)",
                 (dataset_id, tag),
             )
+        _mark_semantic_index_stale(dataset_id, db)
         db.commit()
     return {"id": key, "duplicate": False}
 
@@ -788,6 +789,7 @@ def update_image(
             "INSERT OR IGNORE INTO dataset_tags(dataset_id,name) VALUES(?,?)",
             (dataset_id, tag),
         )
+    _mark_semantic_index_stale(dataset_id, db)
     _refresh_stats(images, dataset_id, db)
     return {"id": key, **changes}
 
@@ -822,6 +824,7 @@ def batch_update_images(
             "INSERT OR IGNORE INTO dataset_tags(dataset_id,name) VALUES(?,?)",
             (dataset_id, tag),
         )
+    _mark_semantic_index_stale(dataset_id, db)
     _refresh_stats(images, dataset_id, db)
     return {"updated": updated}
 
