@@ -35,9 +35,9 @@ def test_assets(tmp_path, monkeypatch):
             == 422
         )
         assert c.get(path).json()["scenes"] == {"街道": 2}
-        listed = c.get(url).json()
-        assert listed[0]["count"] == 2
-        assert listed[0]["partition_count"] == 1
+        listed = next(row for row in c.get(url).json() if row["id"] == ds["id"])
+        assert listed["count"] == 2
+        assert listed["partition_count"] == 1
         assert (
             c.post(path + "/search", data={"q": "RED", "scene": "街道"}).json()[0]["caption"]
             == "red"
