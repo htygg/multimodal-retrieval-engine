@@ -187,6 +187,7 @@ def _dataset_table(dataset_id: str):
         migrated = [{**row, "tags": row.get("tags") or []} for row in old_rows]
         if migrated:
             new.add(migrated)
+        db.drop_table(previous, ignore_missing=True)
         return new
 
     legacy = LEGACY_PREFIX + dataset_id
