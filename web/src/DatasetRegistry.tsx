@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import {
-  Alert, Button, Card, Descriptions, Drawer, Empty, Form, Input, Modal,
+  Alert, Button, Card, Empty, Form, Input, Modal,
   Popconfirm, Space, Spin, Statistic, Table, Tag, Typography, message,
 } from "antd";
 import { DeleteOutlined, EditOutlined, ReloadOutlined, SearchOutlined } from "@ant-design/icons";
+import DatasetDetailDrawer from "./DatasetDetailDrawer";
 
 type Dataset = {
   id: string; project: string; name: string; description: string; owner?: string;
@@ -11,10 +12,7 @@ type Dataset = {
   table_count: number; table: string; storage_bytes: number; modalities: string[];
   status: string; version?: string;
 };
-type Detail = {
-  scenes: Record<string, number>; count: number; partition_count: number;
-  version: number; table: string; feature_version: string; fields: Record<string, string>;
-};
+
 const endpoint = "/api/v1/datasets";
 const formatBytes = (value: number) => {
   if (!value) return "0 B";
@@ -39,8 +37,6 @@ export default function DatasetRegistry() {
   const [error, setError] = useState("");
   const [keyword, setKeyword] = useState("");
   const [selected, setSelected] = useState<Dataset>();
-  const [detail, setDetail] = useState<Detail>();
-  const [detailLoading, setDetailLoading] = useState(false);
   const [editing, setEditing] = useState<Dataset>();
   const [saving, setSaving] = useState(false);
   const [form] = Form.useForm();
@@ -52,17 +48,6 @@ export default function DatasetRegistry() {
     finally { setLoading(false); }
   }
   useEffect(() => { void load(); }, []);
-
-  useEffect(() => {
-    if (!selected) { setDetail(undefined); return; }
-    let active = true;
-    setDetailLoading(true);
-    request<Detail>(endpoint + "/" + selected.id)
-      .then((value) => { if (active) setDetail(value); })
-      .catch((e) => { if (active) setError(e instanceof Error ? e.message : String(e)); })
-      .finally(() => { if (active) setDetailLoading(false); });
-    return () => { active = false; };
-  }, [selected]);
 
   const filtered = useMemo(() => rows.filter((row) =>
     [row.project, row.name, row.description, row.owner || ""].some((value) =>
@@ -159,6 +144,7 @@ export default function DatasetRegistry() {
                 { title: "状态", dataIndex: "status", render: (v: string) => <Tag color={v === "可用" ? "success" : v === "已归档" ? "warning" : "default"}>{v}</Tag> },
                 { title: "操作", fixed: "right", render: (_: unknown, row: Dataset) => (
                   <Space size={4}>
+                    <Button type="link" size="small" onClick={() => setSelected(row)}>详情</Button>
                     <Button type="link" size="small" icon={<EditOutlined />} onClick={() => openEdit(row)}>编辑</Button>
                     {row.status === "已归档"
                       ? <Button type="link" size="small" onClick={() => void restore(row)}>恢复</Button>
@@ -175,34 +161,7 @@ export default function DatasetRegistry() {
       </Card>
       <Alert type="info" showIcon message="容量按 LanceDB 表中原始图片字节数统计，不包含索引、数据库文件开销及对象存储副本；业务分区数按场景值统计，不代表 Lance Fragment 或 IVF 分区。" />
 
-      <Drawer title={selected?.name || "数据集详情"} width={760} open={!!selected} onClose={() => setSelected(undefined)}
-        extra={selected && <Space><Button icon={<EditOutlined />} onClick={() => openEdit(selected)}>编辑</Button><Popconfirm title="确定删除数据集？" description="将同时删除底层图片表和全部样本。" okText="删除" okButtonProps={{ danger: true }} onConfirm={() => void remove(selected)}><Button danger icon={<DeleteOutlined />}>删除</Button></Popconfirm></Space>}>
-        <Spin spinning={detailLoading}>
-          {selected && detail && <>
-            <Descriptions bordered size="small" column={2}>
-              <Descriptions.Item label="数据集 ID">{selected.id}</Descriptions.Item>
-              <Descriptions.Item label="所属项目">{selected.project}</Descriptions.Item>
-              <Descriptions.Item label="负责人">{selected.owner || "-"}</Descriptions.Item>
-              <Descriptions.Item label="状态">{selected.status}</Descriptions.Item>
-              <Descriptions.Item label="描述" span={2}>{selected.description || "-"}</Descriptions.Item>
-              <Descriptions.Item label="样本数">{detail.count.toLocaleString()}</Descriptions.Item>
-              <Descriptions.Item label="业务场景数">{detail.partition_count}</Descriptions.Item>
-              <Descriptions.Item label="底层 LanceDB 表" span={2}><Typography.Text code>{detail.table}</Typography.Text></Descriptions.Item>
-              <Descriptions.Item label="特征版本">{detail.feature_version}</Descriptions.Item>
-              <Descriptions.Item label="Lance 表版本">{detail.version}</Descriptions.Item>
-            </Descriptions>
-            <Typography.Title level={5} style={{ marginTop: 24 }}>业务场景分布</Typography.Title>
-            <Table size="small" rowKey="scene" pagination={false}
-              dataSource={Object.entries(detail.scenes).map(([scene, count]) => ({ scene, count }))}
-              columns={[{ title: "场景", dataIndex: "scene" }, { title: "样本数", dataIndex: "count", align: "right" }]} />
-            <Typography.Title level={5} style={{ marginTop: 24 }}>当前物理表字段</Typography.Title>
-            <Table size="small" pagination={false} rowKey="field"
-              dataSource={Object.entries(detail.fields).map(([field, type]) => ({ field, type }))}
-              columns={[{ title: "字段", dataIndex: "field", render: (v: string) => <Typography.Text code>{v}</Typography.Text> }, { title: "类型", dataIndex: "type" }]} />
-            <Alert style={{ marginTop: 16 }} type="warning" showIcon message="当前实现仍是一张图片表。多逻辑表、动态业务 Schema 和正式版本快照将在后续数据建模阶段实现。" />
-          </>}
-        </Spin>
-      </Drawer>
+      <DatasetDetailDrawer dataset={selected} open={!!selected} onClose={() => setSelected(undefined)} />
 
       <Modal title="编辑数据集" open={!!editing} onCancel={() => setEditing(undefined)} onOk={() => void saveEdit()} confirmLoading={saving} destroyOnHidden>
         <Form form={form} layout="vertical">
