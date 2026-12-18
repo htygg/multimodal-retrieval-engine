@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+from collections.abc import Iterable
 from typing import Any
 
 import lancedb
@@ -34,10 +35,9 @@ def rebuild_semantic_table(
     uri: str,
     name: str,
     dimension: int,
-    rows: list[dict[str, Any]],
-    batch_size: int = 256,
+    batches: Iterable[list[dict[str, Any]]],
 ) -> int:
-    """Build a replacement table off to the side, then swap it into place."""
+    """Build a replacement table in bounded batches, then swap it into place."""
     db = lancedb.connect(uri)
     staging = name + "_staging"
     backup = name + "_backup"
@@ -48,8 +48,11 @@ def rebuild_semantic_table(
         db.drop_table(backup, ignore_missing=True)
 
     table = db.create_table(staging, schema=semantic_schema(dimension))
-    for start in range(0, len(rows), batch_size):
-        table.add(rows[start : start + batch_size])
+    indexed = 0
+    for rows in batches:
+        if rows:
+            table.add(rows)
+            indexed += len(rows)
 
     names = set(db.table_names())
     had_target = name in names
@@ -63,4 +66,4 @@ def rebuild_semantic_table(
         raise
     if had_target:
         db.drop_table(backup, ignore_missing=True)
-    return len(rows)
+    return indexed
