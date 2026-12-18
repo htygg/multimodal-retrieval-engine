@@ -8,6 +8,7 @@ class Settings(BaseSettings):
 
     app_name: str = "Multimodal Retrieval Engine"
     app_env: str = "local"
+    asset_root: str = "./data/assets"
     api_v1_prefix: str = "/api/v1"
     lancedb_uri: str = "./data/lancedb"
     log_level: str = "INFO"

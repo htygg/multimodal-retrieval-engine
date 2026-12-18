@@ -2,6 +2,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
+from app.api.assets import router as assets_router
 from app.api.routes import router
 from app.core.config import get_settings
 from app.storage.lancedb_store import LanceDBStore
@@ -24,6 +25,7 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
     application.include_router(router, prefix=settings.api_v1_prefix)
+    application.include_router(assets_router, prefix=settings.api_v1_prefix)
     return application
 
 
