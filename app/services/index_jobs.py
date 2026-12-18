@@ -233,6 +233,14 @@ def process_one_job() -> bool:
             raise RuntimeError("数据集在索引构建期间发生变化，请重新创建索引任务")
 
         start = job["next_offset"]
+        names = set(store.table_names())
+        if job["table_name"] not in names:
+            semantic_table = store.create_table(
+                job["table_name"], schema=semantic_schema(job["dimension"])
+            )
+        else:
+            semantic_table = store.open_table(job["table_name"])
+
         rows = (
             dataset_table.search()
             .select(["id", "filename", "scene", "tags", "caption", "width", "height", "original"])
@@ -258,14 +266,6 @@ def process_one_job() -> bool:
                     "width": source["width"],
                     "height": source["height"],
                 })
-
-            names = set(store.table_names())
-            if job["table_name"] not in names:
-                semantic_table = store.create_table(
-                    job["table_name"], schema=semantic_schema(job["dimension"])
-                )
-            else:
-                semantic_table = store.open_table(job["table_name"])
 
             # Make a retried batch idempotent if the process crashed after LanceDB
             # accepted the write but before the SQLite checkpoint was committed.
