@@ -209,11 +209,17 @@ def _dataset_table(dataset_id: str):
 
 def table(dataset_id: str, db=Depends(catalog)):
     row = db.execute("SELECT status FROM datasets WHERE id=?", (dataset_id,)).fetchone()
-    if row is None or row["status"] == "deleted":
+    if row is None or row["status"] in ("deleted", "deleting"):
+        raise HTTPException(404, "数据集不存在")
+    return _dataset_table(dataset_id)
+
+
+def ensure_writable(dataset_id: str, db):
+    row = db.execute("SELECT status FROM datasets WHERE id=?", (dataset_id,)).fetchone()
+    if row is None or row["status"] in ("deleted", "deleting"):
         raise HTTPException(404, "数据集不存在")
     if row["status"] != "active":
         raise HTTPException(409, "数据集当前为只读状态，不能修改")
-    return _dataset_table(dataset_id)
 
 
 @router.get("")
@@ -393,6 +399,7 @@ def ingest(
     images=Depends(table),
     db=Depends(catalog),
 ):
+    ensure_writable(images.name.removeprefix(TABLE_PREFIX), db)
     if not scene.strip():
         raise HTTPException(422, "请填写场景")
     try:
@@ -537,6 +544,7 @@ def search(
 
 @router.patch("/{dataset_id}/images/{key}")
 def update_image(dataset_id: str, key: str, data: ImageUpdate, images=Depends(table), db=Depends(catalog)):
+    ensure_writable(dataset_id, db)
     if len(key) != 64 or not all(char in "0123456789abcdef" for char in key):
         raise HTTPException(404, "图片不存在")
     changes = data.model_dump(exclude_unset=True)
@@ -560,6 +568,7 @@ def update_image(dataset_id: str, key: str, data: ImageUpdate, images=Depends(ta
 
 @router.post("/{dataset_id}/images/batch-update")
 def batch_update_images(dataset_id: str, data: BatchImageUpdate, images=Depends(table), db=Depends(catalog)):
+    ensure_writable(dataset_id, db)
     changes = data.model_dump(exclude={"image_ids"}, exclude_unset=True)
     if not changes:
         raise HTTPException(422, "至少提供一个需要修改的字段")
@@ -584,6 +593,7 @@ def batch_update_images(dataset_id: str, data: BatchImageUpdate, images=Depends(
 
 @router.delete("/{dataset_id}/images/{key}", status_code=204)
 def delete_image(dataset_id: str, key: str, images=Depends(table), db=Depends(catalog)):
+    ensure_writable(dataset_id, db)
     if len(key) != 64 or not all(char in "0123456789abcdef" for char in key):
         raise HTTPException(404, "图片不存在")
     if images.count_rows("id = '" + key + "'") == 0:
