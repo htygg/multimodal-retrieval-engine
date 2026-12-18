@@ -5,8 +5,8 @@ import hashlib
 import re
 from collections.abc import Iterable
 from threading import Lock
-from uuid import uuid4
 from typing import Any
+from uuid import uuid4
 
 import lancedb
 import pyarrow as pa
