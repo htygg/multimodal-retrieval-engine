@@ -2,7 +2,7 @@
 
 基于 **LanceDB SDK + FastAPI** 构建的企业级多模态数据管理与检索服务。
 
-> 本项目目标是逐步建设对标 LanceDB Enterprise 的企业级服务能力。当前仓库包含图片工作台、FastAPI 基础检索 API 和 React 管理控制台原型；数据集业务管理、导入模板、RBAC、质量治理等页面目前主要用于产品交互验证，不能视为已完成的后端能力。
+> 本项目目标是逐步建设对标 LanceDB Enterprise 的企业级服务能力。当前已具备图片工作台、基础检索 API，以及接入真实 Catalog 的平台总览和数据集管理；多表 Schema、模板导入、RBAC、质量治理等仍处于后续建设阶段，控制台中未接入真实 API 的页面仅用于产品交互验证。
 
 ## 产品文档
 
@@ -51,7 +51,7 @@ Dataset 是平台管理的逻辑资产，不等同于单个 LanceDB Table。一�
 
 ## 图片工作台（本地开发版）
 
-启动后默认打开图片工作台。数据集管理页与图片工作台共用真实 Catalog API；总览、项目、导入模板、任务中心等其余页面仍使用演示数据。
+启动后默认打开图片工作台。图片工作台、数据集列表/详情和平台总览共用真实 Catalog API；项目、导入模板、导入任务、任务中心等其余页面仍使用演示数据。
 
 1. 新建数据集，输入项目名和数据集名。项目名用于分组，同项目内数据集名唯一。
 2. 导入 JPEG、PNG 或 WebP 图片，填写场景和可选描述。每张最多 10 MB、2400 万像素。按文件内容在数据集内去重。浏览器逐张提交，完成后显示导入结果。
@@ -84,7 +84,7 @@ npm run dev -- --host 127.0.0.1
 ## 当前后端 API 基础
 
 - `GET /api/v1/health`
-- `GET /api/v1/datasets`、`POST /api/v1/datasets`、`GET /api/v1/datasets/{id}`
+- `GET /api/v1/datasets`、`POST /api/v1/datasets`、`GET /api/v1/datasets/overview`、`GET /api/v1/datasets/{id}`
 - `POST /api/v1/datasets/{id}/images`、`GET /api/v1/datasets/{id}/images/{key}`
 - `POST /api/v1/datasets/{id}/search`
 - `GET /api/v1/collections`

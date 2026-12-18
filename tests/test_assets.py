@@ -1,3 +1,4 @@
+import sqlite3
 from io import BytesIO
 
 from fastapi.testclient import TestClient
@@ -35,9 +36,18 @@ def test_assets(tmp_path, monkeypatch):
             == 422
         )
         assert c.get(path).json()["scenes"] == {"街道": 2}
+        # A unique image in another scene updates the persisted aggregate once.
+        added = c.post(
+            path + "/images", files=picture("green"), data={"scene": "郊区", "caption": "green"}
+        )
+        assert added.status_code == 200 and not added.json()["duplicate"]
         listed = next(row for row in c.get(url).json() if row["id"] == ds["id"])
-        assert listed["count"] == 2
-        assert listed["partition_count"] == 1
+        assert listed["count"] == 3
+        assert listed["partition_count"] == 2
+        assert listed["storage_bytes"] > 0
+        assert listed["table_count"] == 1
+        assert listed["modalities"] == ["图片"]
+        assert listed["status"] == "可用"
         assert (
             c.post(path + "/search", data={"q": "RED", "scene": "街道"}).json()[0]["caption"]
             == "red"
@@ -53,6 +63,50 @@ def test_assets(tmp_path, monkeypatch):
         assert c.get(path + image + "?original=true").content == picture("blue")["file"][1]
         other = c.post(url, json=dict(data, project="other")).json()
         assert c.get(url + "/" + other["id"] + image).status_code == 404
+        overview = c.get(url + "/overview")
+        assert overview.status_code == 200, overview.text
+        metrics = overview.json()
+        assert metrics["dataset_count"] == 2
+        assert metrics["record_count"] == 3
+        assert metrics["table_count"] == 2
+        assert metrics["scene_count"] == 2
+        assert metrics["storage_bytes"] > 0
+        assert metrics["metrics_available"] is False
     with TestClient(create_app()) as c:
         assert len(c.get(url).json()) == 2
-        assert len(c.post(path + "/search?offset=1").json()) == 1
+        assert len(c.post(path + "/search?offset=1").json()) == 2
+
+
+
+def test_catalog_stats_schema_migration(tmp_path, monkeypatch):
+    monkeypatch.setattr(get_settings(), "asset_root", str(tmp_path))
+    # Simulate a catalog created by the previous release, before scene_counts_json.
+    with sqlite3.connect(tmp_path / "catalog.sqlite") as db:
+        db.execute(
+            """CREATE TABLE datasets(
+            id TEXT PRIMARY KEY, project TEXT, name TEXT, description TEXT,
+            created TEXT DEFAULT CURRENT_TIMESTAMP, UNIQUE(project,name))"""
+        )
+        db.execute(
+            """CREATE TABLE dataset_stats(
+            dataset_id TEXT PRIMARY KEY, record_count INTEGER NOT NULL,
+            storage_bytes INTEGER NOT NULL, updated_at TEXT DEFAULT CURRENT_TIMESTAMP)"""
+        )
+
+    with TestClient(create_app()) as client:
+        created = client.post(
+            "/api/v1/datasets", json={"project": "legacy", "name": "migrated"}
+        )
+        assert created.status_code == 201, created.text
+        dataset_id = created.json()["id"]
+        uploaded = client.post(
+            f"/api/v1/datasets/{dataset_id}/images",
+            files=picture("purple"),
+            data={"scene": "legacy-scene"},
+        )
+        assert uploaded.status_code == 200, uploaded.text
+        overview = client.get("/api/v1/datasets/overview")
+        assert overview.status_code == 200, overview.text
+        assert overview.json()["record_count"] == 1
+        row = client.get("/api/v1/datasets").json()[0]
+        assert row["partition_count"] == 1

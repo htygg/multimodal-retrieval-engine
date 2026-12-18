@@ -1,4 +1,5 @@
 import hashlib
+import json
 import math
 import sqlite3
 from collections import Counter
@@ -55,6 +56,17 @@ def catalog():
             id TEXT PRIMARY KEY, project TEXT, name TEXT, description TEXT,
             created TEXT DEFAULT CURRENT_TIMESTAMP, UNIQUE(project,name))"""
         )
+        db.execute(
+            """CREATE TABLE IF NOT EXISTS dataset_stats(
+            dataset_id TEXT PRIMARY KEY, record_count INTEGER NOT NULL,
+            storage_bytes INTEGER NOT NULL, scene_counts_json TEXT NOT NULL DEFAULT '{}',
+            updated_at TEXT DEFAULT CURRENT_TIMESTAMP)"""
+        )
+        stat_columns = {row["name"] for row in db.execute("PRAGMA table_info(dataset_stats)")}
+        if "scene_counts_json" not in stat_columns:
+            db.execute(
+                "ALTER TABLE dataset_stats ADD COLUMN scene_counts_json TEXT NOT NULL DEFAULT '{}'"
+            )
         yield db
 
 
@@ -163,12 +175,37 @@ def datasets(db=Depends(catalog)):
     for row in db.execute("SELECT * FROM datasets ORDER BY rowid DESC"):
         item = dict(row)
         images = _dataset_table(item["id"])
-        scenes = Counter(
-            images.search().select(["scene"]).limit(None).to_arrow()["scene"].to_pylist()
-        )
-        item["count"] = sum(scenes.values())
+        stat = db.execute(
+            """SELECT record_count, storage_bytes, scene_counts_json
+            FROM dataset_stats WHERE dataset_id=?""",
+            (item["id"],),
+        ).fetchone()
+        if stat is None or (stat["record_count"] > 0 and stat["scene_counts_json"] == "{}"):
+            # One-time backfill for datasets created before aggregate statistics existed.
+            rows = images.search().select(["scene", "original"]).limit(None).to_arrow()
+            scenes = Counter(rows["scene"].to_pylist())
+            record_count = images.count_rows()
+            storage_bytes = sum(len(value) for value in rows["original"].to_pylist() if value)
+            db.execute(
+                """INSERT INTO dataset_stats(
+                dataset_id,record_count,storage_bytes,scene_counts_json)
+                VALUES(?,?,?,?) ON CONFLICT(dataset_id) DO UPDATE SET
+                record_count=excluded.record_count, storage_bytes=excluded.storage_bytes,
+                scene_counts_json=excluded.scene_counts_json, updated_at=CURRENT_TIMESTAMP""",
+                (item["id"], record_count, storage_bytes, json.dumps(scenes, ensure_ascii=False)),
+            )
+            db.commit()
+        else:
+            record_count = stat["record_count"]
+            storage_bytes = stat["storage_bytes"]
+            scenes = Counter(json.loads(stat["scene_counts_json"]))
+        item["count"] = record_count
         item["partition_count"] = len(scenes)
+        item["table_count"] = 1
         item["table"] = images.name
+        item["storage_bytes"] = storage_bytes
+        item["modalities"] = ["图片"] if item["count"] else []
+        item["status"] = "可用" if item["count"] else "空数据集"
         result.append(item)
     return result
 
@@ -208,6 +245,7 @@ def ingest(
     scene: str = Form(max_length=80),
     caption: str = Form("", max_length=500),
     images=Depends(table),
+    db=Depends(catalog),
 ):
     if not scene.strip():
         raise HTTPException(422, "请填写场景")
@@ -233,17 +271,52 @@ def ingest(
         if images.count_rows(f"id = '{key}'"):
             return {"id": key, "duplicate": True}
         images.add([row])
+        dataset_id = images.name.removeprefix(TABLE_PREFIX)
+        stat = db.execute(
+            "SELECT scene_counts_json FROM dataset_stats WHERE dataset_id=?", (dataset_id,)
+        ).fetchone()
+        scene_counts = Counter(json.loads(stat["scene_counts_json"])) if stat else Counter()
+        scene_counts[scene.strip()] += 1
+        db.execute(
+            """INSERT INTO dataset_stats(
+            dataset_id,record_count,storage_bytes,scene_counts_json)
+            VALUES(?,1,?,?) ON CONFLICT(dataset_id) DO UPDATE SET
+            record_count=record_count+1, storage_bytes=storage_bytes+excluded.storage_bytes,
+            scene_counts_json=excluded.scene_counts_json, updated_at=CURRENT_TIMESTAMP""",
+            (dataset_id, len(raw), json.dumps(scene_counts, ensure_ascii=False)),
+        )
+        db.commit()
     return {"id": key, "duplicate": False}
 
 
+@router.get("/overview")
+def overview(db=Depends(catalog)):
+    rows = datasets(db)
+    return {
+        "dataset_count": len(rows),
+        "record_count": sum(row["count"] for row in rows),
+        "table_count": sum(row["table_count"] for row in rows),
+        "storage_bytes": sum(row["storage_bytes"] for row in rows),
+        "modality_counts": {"图片": sum(row["count"] for row in rows)},
+        "scene_count": sum(row["partition_count"] for row in rows),
+        "recent_datasets": rows[:8],
+        "metrics_available": False,
+        "metrics_note": "当前版本尚未接入检索请求与服务性能指标采集。",
+    }
+
+
 @router.get("/{dataset_id}")
-def detail(images=Depends(table)):
-    scenes = Counter(
-        images.search().select(["scene"]).limit(None).to_arrow()["scene"].to_pylist()
-    )
+def detail(dataset_id: str, images=Depends(table), db=Depends(catalog)):
+    # Reuse the catalog aggregate; detail reads should not rescan every image row.
+    datasets(db)
+    stat = db.execute(
+        "SELECT record_count, scene_counts_json FROM dataset_stats WHERE dataset_id=?",
+        (dataset_id,),
+    ).fetchone()
+    scenes = Counter(json.loads(stat["scene_counts_json"])) if stat else Counter()
     return {
         "scenes": scenes,
-        "count": sum(scenes.values()),
+        "count": stat["record_count"] if stat else 0,
         "partition_count": len(scenes),
         "version": images.version,
         "table": images.name,
