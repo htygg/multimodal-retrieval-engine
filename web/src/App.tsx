@@ -157,7 +157,28 @@ function IngestionPage({onCreate}:{onCreate:()=>void}) {
  return <><Heading title="导入任务" sub="跟踪数据导入、字段校验、预处理和写入状态" extra={<Button type="primary" icon={<PlusOutlined/>} onClick={onCreate}>新建导入任务</Button>}/><Row gutter={12}>{[['待处理','3'],['处理中','1'],['已完成','28'],['失败','2']].map(([k,v])=><Col xs={12} md={6} key={k}><Card size="small"><Statistic title={k} value={v}/></Card></Col>)}</Row><Card className="section-row"><Table rowKey="key" dataSource={[{key:'1',name:'云南秋季旅行图片导入',template:'户外旅行模板 V1.0',dataset:'outdoor_travel',progress:100,status:'已完成',time:'2026-12-18 09:32'},{key:'2',name:'道路施工视频导入',template:'交通视频模板 V1.2',dataset:'traffic_video_events',progress:64,status:'处理中',time:'2026-12-18 09:10'},{key:'3',name:'设备声音批量导入',template:'工业音频模板 V1.0',dataset:'industrial_audio',progress:0,status:'待处理',time:'2026-12-18 08:52'}]} columns={[{title:'任务名称',dataIndex:'name',render:v=><Text strong>{v}</Text>},{title:'导入模板',dataIndex:'template'},{title:'目标数据集',dataIndex:'dataset'},{title:'进度',dataIndex:'progress',render:v=><Progress percent={v} size="small"/>},{title:'状态',dataIndex:'status',render:v=><Tag color={v==='已完成'?'success':v==='处理中'?'processing':'default'}>{v}</Tag>},{title:'创建时间',dataIndex:'time'},{title:'操作',render:()=> <Button type="link">查看详情</Button>}]} /></Card></>
 }
 function Overview() {
- return <><Heading title="平台总览" sub="多模态数据资产、检索服务和资源运行概况" extra={<Tag color="blue">演示数据</Tag>}/><Row gutter={[16,16]}>{[['数据集总数','28'],['数据记录数','348.6 万'],['索引数量','46'],['检索 P95','38 ms']].map(([k,v])=><Col xs={12} xl={6} key={k}><Card className="metric-card"><Text type="secondary">{k}</Text><Statistic value={v}/></Card></Col>)}</Row><Row gutter={[16,16]} className="section-row"><Col xs={24} xl={16}><Card title="服务请求趋势"><ReactECharts option={trendOption} style={{height:300}}/></Card></Col><Col xs={24} xl={8}><Card title="资源使用概况"><div className="resource-line"><Text>向量存储 2.4 TB / 5 TB</Text><Progress percent={48}/></div><div className="resource-line"><Text>对象存储 6.8 TB / 10 TB</Text><Progress percent={68} strokeColor="#18a87a"/></div><Divider/><Badge status="success" text="检索服务运行正常"/><br/><Badge status="processing" text="3 个导入 / 索引任务运行中"/></Card></Col></Row><Card title="最近更新的数据集" className="section-row"><DatasetList onOpen={()=>message.info('请进入数据集管理查看详情')}/></Card></>
+ const [data,setData]=useState<any>(null)
+ const [loading,setLoading]=useState(true)
+ const [error,setError]=useState('')
+ const load=()=>{setLoading(true);fetch('/api/v1/datasets/overview').then(async r=>{if(!r.ok)throw new Error('总览数据加载失败（'+r.status+'）');return r.json()}).then(setData).catch(e=>setError(e instanceof Error?e.message:String(e))).finally(()=>setLoading(false))}
+ useEffect(()=>{load()},[])
+ const fmt=(n:number)=>{if(!n)return '0 B';const units=['B','KB','MB','GB','TB'];const i=Math.min(Math.floor(Math.log(n)/Math.log(1024)),4);return (n/1024**i).toFixed(i>1?2:1)+' '+units[i]}
+ return <><Heading title="平台总览" sub="基于真实 Catalog 与 LanceDB 数据统计平台资产概况" extra={<Button onClick={load} loading={loading}>刷新数据</Button>}/>
+ {error&&<Alert type="error" showIcon message={error} className="demo-alert"/>}
+ <Spin spinning={loading}>
+ {data&&<>
+ <Row gutter={[16,16]}>
+  {[['数据集总数',data.dataset_count],['数据记录总数',data.record_count],['逻辑数据表',data.table_count],['原始数据容量',fmt(data.storage_bytes)]].map(([k,v])=><Col xs={12} xl={6} key={String(k)}><Card className="metric-card"><Text type="secondary">{k}</Text><Title level={3} style={{margin:'8px 0 0'}}>{typeof v==='number'?v.toLocaleString():v}</Title></Card></Col>)}
+ </Row>
+ <Row gutter={[16,16]} className="section-row">
+  <Col xs={24} xl={12}><Card title="数据模态分布"><Table size="small" pagination={false} rowKey="modality" dataSource={Object.entries(data.modality_counts||{}).map(([modality,count])=>({modality,count}))} columns={[{title:'模态',dataIndex:'modality'},{title:'样本数',dataIndex:'count',align:'right'}]}/></Card></Col>
+  <Col xs={24} xl={12}><Card title="数据资产说明"><Descriptions column={1} size="small"><Descriptions.Item label="业务场景数">{data.scene_count}</Descriptions.Item><Descriptions.Item label="统计范围">当前已登记 Dataset 对应的 LanceDB 图片表</Descriptions.Item><Descriptions.Item label="容量口径">原始图片字节数，不含索引和存储副本</Descriptions.Item><Descriptions.Item label="服务性能">尚未接入请求埋点，暂无 P95 / QPS 真实指标</Descriptions.Item></Descriptions></Card></Col>
+ </Row>
+ <Card title="最近更新的数据集" className="section-row"><Table size="small" rowKey="id" pagination={false} dataSource={data.recent_datasets||[]} columns={[{title:'数据集',dataIndex:'name',render:v=><Text strong>{v}</Text>},{title:'项目',dataIndex:'project'},{title:'样本数',dataIndex:'count',align:'right'},{title:'场景数',dataIndex:'partition_count',align:'right'},{title:'容量',dataIndex:'storage_bytes',render:v=>fmt(v||0)},{title:'创建时间',dataIndex:'created'}]}/></Card>
+ {data.metrics_available===false&&<Alert className="section-row" type="info" showIcon message={data.metrics_note||'服务请求指标尚未接入。当前不展示模拟请求趋势或虚构的 P95。'}/>}
+ </>}
+ {!data&&!loading&&!error&&<Empty description="暂无资产数据"/>}
+ </Spin></>
 }
 function Indexes() {
  return <><Heading title="索引管理" sub="管理向量索引、全文索引及构建状态" extra={<Button type="primary">创建索引</Button>}/><Alert type="info" showIcon message="当前展示原型数据。生产实现需要补充索引定义、构建任务、切换、重建和回滚能力。" className="demo-alert"/><Card><Table rowKey="key" dataSource={[{key:'1',name:'outdoor_travel_vector',dataset:'outdoor_travel',type:'向量索引 · IVF_PQ',metric:'Cosine',status:'可用',progress:100},{key:'2',name:'traffic_video_fts',dataset:'traffic_video_events',type:'全文索引',metric:'BM25',status:'构建中',progress:62}]} columns={[{title:'索引名称',dataIndex:'name'},{title:'所属数据集',dataIndex:'dataset'},{title:'索引类型',dataIndex:'type'},{title:'距离 / 排序',dataIndex:'metric'},{title:'构建进度',dataIndex:'progress',render:v=><Progress percent={v} size="small"/>},{title:'状态',dataIndex:'status',render:v=><Tag>{v}</Tag>},{title:'操作',render:()=> <Button type="link">管理</Button>}]} /></Card></>
