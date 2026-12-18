@@ -145,15 +145,35 @@ def retry_job(db, job_id: str):
         return None
     if row["status"] not in ("failed", "cancelled"):
         return {"error": "只有失败或已取消的任务可以重新执行"}
-    db.execute(
-        """UPDATE semantic_index_jobs SET status='queued',cancel_requested=0,
-        retry_count=0,last_error='',next_run_at=?,updated_at=CURRENT_TIMESTAMP
-        WHERE id=?""",
-        (time.time(), job_id),
-    )
+    active = db.execute(
+        """SELECT id FROM semantic_index_jobs
+        WHERE dataset_id=? AND id<>? AND status IN ('queued','running','retrying')
+        LIMIT 1""",
+        (row["dataset_id"], job_id),
+    ).fetchone()
+    if active:
+        return {"error": "该数据集已有运行中的索引任务"}
+    if row["status"] == "cancelled":
+        # Cancellation removes the partial staging table; a retry must restart
+        # from the beginning with a fresh table instead of resuming a lost offset.
+        table_name = semantic_table_name(row["dataset_id"], row["model"], row["dimension"])
+        db.execute(
+            """UPDATE semantic_index_jobs SET status='queued',cancel_requested=0,
+            table_name=?,processed_count=0,next_offset=0,failed_count=0,
+            retry_count=0,last_error='',next_run_at=?,updated_at=CURRENT_TIMESTAMP
+            WHERE id=?""",
+            (table_name, time.time(), job_id),
+        )
+    else:
+        # Failed jobs retain their staging table and committed batch checkpoint.
+        db.execute(
+            """UPDATE semantic_index_jobs SET status='queued',cancel_requested=0,
+            retry_count=0,last_error='',next_run_at=?,updated_at=CURRENT_TIMESTAMP
+            WHERE id=?""",
+            (time.time(), job_id),
+        )
     db.commit()
     return get_job(db, job_id)
-
 
 def _claim_job(db):
     row = db.execute(
