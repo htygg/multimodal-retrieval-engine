@@ -168,6 +168,28 @@ export default function Assets() {
     } catch (e) { message.error(e instanceof Error ? e.message : String(e)); }
   }
 
+  async function retrySemanticIndex() {
+    if (!datasetId || !semanticJob) return;
+    setBusy(true);
+    try {
+      await request(root + "/" + datasetId + "/semantic-index/jobs/" + semanticJob.id + "/retry", { method: "POST" });
+      let current = { ...semanticJob, status: "queued" };
+      setSemanticJob(current);
+      while (["queued", "running", "retrying"].includes(current.status)) {
+        await new Promise((resolve) => window.setTimeout(resolve, 1000));
+        current = await request<SemanticJob>(
+          root + "/" + datasetId + "/semantic-index/jobs/" + semanticJob.id,
+        );
+        setSemanticJob(current);
+      }
+      if (current.status === "completed") message.success("语义索引重试完成");
+      else message.error("语义索引重试失败：" + (current.last_error || "未知错误"));
+      setSemanticStatus(await request<SemanticStatus>(root + "/" + datasetId + "/semantic-index"));
+      await loadWorkspace();
+    } catch (e) { message.error(e instanceof Error ? e.message : String(e)); }
+    finally { setBusy(false); }
+  }
+
   async function createDataset(values: { project: string; name: string; description?: string }) {
     setBusy(true);
     try {
@@ -394,6 +416,13 @@ export default function Assets() {
                   {semanticJob.last_error ? " · " + semanticJob.last_error : ""}
                 </Typography.Text>
                 <div style={{ marginTop: 8 }}><Button size="small" danger onClick={() => void cancelSemanticIndex()}>取消任务</Button></div>
+              </div>} />
+          )}
+          {searchMode === "semantic" && semanticJob && ["failed", "cancelled"].includes(semanticJob.status) && (
+            <Alert type="error" showIcon message={"语义索引任务" + semanticJob.status}
+              description={<div>
+                <Typography.Text>{semanticJob.last_error || "任务已终止，可从已完成的批次继续重试。"}</Typography.Text>
+                <div style={{ marginTop: 8 }}><Button size="small" onClick={() => void retrySemanticIndex()}>继续重试</Button></div>
               </div>} />
           )}
           {reference && referenceUrl && (
