@@ -262,7 +262,9 @@ def test_semantic_image_index_and_text_search(tmp_path, monkeypatch):
 
     monkeypatch.setattr(get_settings(), "asset_root", str(tmp_path))
     monkeypatch.setattr("app.api.assets.get_embedding_provider", lambda: FakeEmbeddingProvider())
-    monkeypatch.setattr("app.services.index_jobs.get_embedding_provider", lambda: FakeEmbeddingProvider())
+    monkeypatch.setattr(
+        "app.services.index_jobs.get_embedding_provider", lambda: FakeEmbeddingProvider()
+    )
     url = "/api/v1/datasets"
 
     with TestClient(create_app()) as client:
