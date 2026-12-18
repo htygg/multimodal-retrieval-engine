@@ -12,6 +12,13 @@ class Settings(BaseSettings):
     api_v1_prefix: str = "/api/v1"
     lancedb_uri: str = "./data/lancedb"
     log_level: str = "INFO"
+    semantic_embedding_enabled: bool = False
+    semantic_embedding_provider: str = "dashscope"
+    semantic_embedding_api_key: str = ""
+    semantic_embedding_endpoint: str = "https://ap-southeast-1.maas.qwencloudapi.com/api/v1/services/embeddings/multimodal-embedding/multimodal-embedding"
+    semantic_embedding_model: str = "tongyi-embedding-vision-plus"
+    semantic_embedding_dimension: int = 1152
+    semantic_embedding_timeout: float = 45.0
 
 
 @lru_cache
