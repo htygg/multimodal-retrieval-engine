@@ -20,7 +20,7 @@ from app.core.config import get_settings
 router = APIRouter(prefix="/datasets", tags=["Image datasets"])
 write_lock = Lock()
 LEGACY_PREFIX = "images_"
-TABLE_PREFIX = "images_v2_"
+TABLE_PREFIX = "images_v3_"
 FEATURE_VERSION = "color-spatial-v2"
 
 schema = pa.schema(
@@ -28,6 +28,7 @@ schema = pa.schema(
         ("id", pa.string()),
         ("filename", pa.string()),
         ("scene", pa.string()),
+        ("tags", pa.list_(pa.string())),
         ("caption", pa.string()),
         ("width", pa.int32()),
         ("height", pa.int32()),
@@ -36,7 +37,7 @@ schema = pa.schema(
         ("vector", pa.list_(pa.float32(), 192)),
     ]
 )
-columns = schema.names[:6]
+columns = schema.names[:7]
 
 
 class Dataset(BaseModel):
@@ -44,6 +45,31 @@ class Dataset(BaseModel):
     project: str = Field(min_length=1, max_length=80)
     name: str = Field(min_length=1, max_length=100)
     description: str = Field(default="", max_length=500)
+    owner: str = Field(default="", max_length=100)
+
+
+class DatasetUpdate(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    name: str | None = Field(default=None, min_length=1, max_length=100)
+    description: str | None = Field(default=None, max_length=500)
+    owner: str | None = Field(default=None, max_length=100)
+
+
+class ImageUpdate(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    scene: str | None = Field(default=None, min_length=1, max_length=80)
+    tags: list[str] | None = Field(default=None, max_length=30)
+    caption: str | None = Field(default=None, max_length=500)
+
+
+class BatchImageUpdate(ImageUpdate):
+    image_ids: list[str] = Field(min_length=1, max_length=500)
+
+
+def _ensure_column(db, table_name: str, column_name: str, definition: str):
+    existing = {row["name"] for row in db.execute(f"PRAGMA table_info({table_name})")}
+    if column_name not in existing:
+        db.execute(f"ALTER TABLE {table_name} ADD COLUMN {column_name} {definition}")
 
 
 def catalog():
@@ -55,6 +81,15 @@ def catalog():
             """CREATE TABLE IF NOT EXISTS datasets(
             id TEXT PRIMARY KEY, project TEXT, name TEXT, description TEXT,
             created TEXT DEFAULT CURRENT_TIMESTAMP, UNIQUE(project,name))"""
+        )
+        _ensure_column(db, "datasets", "owner", "TEXT NOT NULL DEFAULT ''")
+        _ensure_column(db, "datasets", "status", "TEXT NOT NULL DEFAULT 'active'")
+        _ensure_column(db, "datasets", "updated", "TEXT DEFAULT CURRENT_TIMESTAMP")
+        db.execute(
+            """CREATE TABLE IF NOT EXISTS dataset_tags(
+            dataset_id TEXT NOT NULL, name TEXT NOT NULL, category TEXT NOT NULL DEFAULT '',
+            color TEXT NOT NULL DEFAULT 'blue', source TEXT NOT NULL DEFAULT 'manual',
+            created TEXT DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(dataset_id,name))"""
         )
         db.execute(
             """CREATE TABLE IF NOT EXISTS dataset_stats(
@@ -144,6 +179,15 @@ def _dataset_table(dataset_id: str):
     if target in names:
         return db.open_table(target)
 
+    previous = "images_v2_" + dataset_id
+    if previous in names:
+        old = db.open_table(previous)
+        new = db.create_table(target, schema=schema)
+        migrated = [{**row, "tags": row.get("tags") or []} for row in old.search().limit(None).to_list()]
+        if migrated:
+            new.add(migrated)
+        return new
+
     legacy = LEGACY_PREFIX + dataset_id
     if legacy in names:
         old = db.open_table(legacy)
@@ -155,7 +199,7 @@ def _dataset_table(dataset_id: str):
         for row in old_rows:
             with Image.open(BytesIO(row["original"])) as source:
                 feature = _features(ImageOps.exif_transpose(source).convert("RGB"))
-            migrated.append({**row, "vector": feature})
+            migrated.append({**row, "tags": [], "vector": feature})
         if migrated:
             new.add(migrated)
         return new
@@ -172,7 +216,7 @@ def table(dataset_id: str, db=Depends(catalog)):
 @router.get("")
 def datasets(db=Depends(catalog)):
     result = []
-    for row in db.execute("SELECT * FROM datasets ORDER BY rowid DESC"):
+    for row in db.execute("SELECT * FROM datasets WHERE status != 'deleted' ORDER BY rowid DESC"):
         item = dict(row)
         images = _dataset_table(item["id"])
         stat = db.execute(
@@ -205,7 +249,7 @@ def datasets(db=Depends(catalog)):
         item["table"] = images.name
         item["storage_bytes"] = storage_bytes
         item["modalities"] = ["图片"] if item["count"] else []
-        item["status"] = "可用" if item["count"] else "空数据集"
+        item["status"] = "已归档" if item.get("status") == "archived" else ("可用" if item["count"] else "空数据集")
         result.append(item)
     return result
 
@@ -216,8 +260,8 @@ def create(data: Dataset, db=Depends(catalog)):
     try:
         with db:
             db.execute(
-                "INSERT INTO datasets(id,project,name,description) VALUES(?,?,?,?)",
-                (key, data.project, data.name, data.description),
+                "INSERT INTO datasets(id,project,name,description,owner) VALUES(?,?,?,?,?)",
+                (key, data.project, data.name, data.description, data.owner),
             )
             _dataset_table(key)
     except sqlite3.IntegrityError as exc:
