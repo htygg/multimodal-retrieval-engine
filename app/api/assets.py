@@ -123,6 +123,13 @@ def storage():
     return lancedb.connect(str(root))
 
 
+def _mark_semantic_index_stale(dataset_id: str, db) -> None:
+    db.execute(
+        "UPDATE semantic_indexes SET is_stale=1, updated_at=CURRENT_TIMESTAMP WHERE dataset_id=?",
+        (dataset_id,),
+    )
+
+
 def _features(image: Image.Image) -> list[float]:
     """Return a 192-dim, normalized color-histogram + spatial descriptor."""
     image = image.convert("RGB").resize((64, 64))
