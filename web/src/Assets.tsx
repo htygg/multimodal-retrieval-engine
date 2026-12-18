@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import {
-  Alert, Button, Card, Checkbox, Empty, Form, Image, Input, Modal, Popconfirm,
+  Alert, Button, Card, Checkbox, Empty, Form, Image, Input, Modal, Popconfirm, Popover,
   Select, Space, Spin, Tag, Typography, Upload, message,
 } from "antd";
 import {
@@ -219,7 +219,7 @@ export default function Assets() {
   };
 
   return (
-    <div className="image-workbench-grid">
+    <div className={`image-workbench-grid ${selected ? "has-selection" : ""}`}>
       <Card size="small" className="workbench-panel dataset-nav-panel" styles={{ body: { padding: 14 } }}>
         <Space direction="vertical" style={{ width: "100%" }} size="middle">
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
@@ -271,16 +271,42 @@ export default function Assets() {
               <span><Typography.Text type="secondary">数据表 </Typography.Text><Typography.Text code>{info.table}</Typography.Text></span>
             </div>
           )}
-          <Space wrap style={{ width: "100%" }}>
-            <Input.Search allowClear placeholder="搜索文件名、场景或描述" value={keyword} onChange={(event) => setKeyword(event.target.value)} style={{ width: "min(420px, 100%)" }} />
+          <div className="image-query-toolbar">
+            <Input.Search allowClear placeholder="搜索文件名、场景或描述" value={keyword} onChange={(event) => setKeyword(event.target.value)} />
             <Button icon={<SearchOutlined />} onClick={() => document.getElementById("image-reference")?.click()}>以图搜图</Button>
             <input id="image-reference" type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(event) => setReference(event.target.files?.[0])} />
-            <Button icon={<FilterOutlined />} onClick={() => { setScene(""); setTags([]); setKeyword(""); setReference(undefined); }}>清除筛选</Button>
+            <Popover
+              trigger="click"
+              placement="bottomRight"
+              overlayStyle={{ width: 340, maxWidth: "calc(100vw - 32px)" }}
+              content={<div style={{ width: "100%" }}>
+                <Typography.Text strong>筛选图片</Typography.Text>
+                <Form layout="vertical" size="small" style={{ marginTop: 12 }}>
+                  <Form.Item label="业务场景">
+                    <Select allowClear showSearch optionFilterProp="label" value={scene || undefined} onChange={(value) => setScene(value || "")} placeholder="全部场景" options={sceneOptions} />
+                  </Form.Item>
+                  <Form.Item label="标签">
+                    <Select mode="multiple" allowClear showSearch optionFilterProp="label" value={tags} onChange={setTags} placeholder="全部标签" options={tagOptions} />
+                  </Form.Item>
+                  <Button block onClick={() => { setScene(""); setTags([]); }}>清除筛选条件</Button>
+                </Form>
+              </div>}
+            >
+              <Button type={scene || tags.length ? "primary" : "default"} icon={<FilterOutlined />}>
+                筛选{scene || tags.length ? `（${(scene ? 1 : 0) + tags.length}）` : ""}
+              </Button>
+            </Popover>
             <Button onClick={() => setSelectedIds(selectedIds.length === images.length ? [] : images.map((item) => item.id))}>
               {selectedIds.length === images.length && images.length ? "取消全选" : "全选当前结果"}
             </Button>
             {reference && <Button onClick={() => setReference(undefined)}>退出以图搜图</Button>}
-          </Space>
+          </div>
+          {(scene || tags.length > 0) && <div className="active-filter-chips">
+            <Typography.Text type="secondary">已筛选：</Typography.Text>
+            {scene && <Tag closable onClose={() => setScene("")}>场景：{scene}</Tag>}
+            {tags.map((tag) => <Tag key={tag} closable onClose={() => setTags((old) => old.filter((item) => item !== tag))}>标签：{tag}</Tag>)}
+            <Button type="link" size="small" onClick={() => { setScene(""); setTags([]); }}>清空</Button>
+          </div>}
           {reference && referenceUrl && (
             <Alert type="info" showIcon message="以图搜图" description={<Space><Image src={referenceUrl} width={72} height={54} style={{ objectFit: "contain" }} /><span>{reference.name} · 当前使用颜色与空间分布特征排序，不代表语义相似度。</span></Space>} />
           )}
@@ -312,21 +338,9 @@ export default function Assets() {
         </Space>
       </Card>
 
-      <Card size="small" className="workbench-panel sample-inspector-panel" styles={{ body: { padding: 14 } }}>
-        <div className="workbench-filters">
-          <Typography.Text strong>筛选条件</Typography.Text>
-          <Form layout="vertical" size="small">
-            <Form.Item label="场景">
-              <Select allowClear showSearch optionFilterProp="label" value={scene || undefined} onChange={(value) => setScene(value || "")} placeholder="全部场景" options={sceneOptions} />
-            </Form.Item>
-            <Form.Item label="标签">
-              <Select mode="multiple" allowClear showSearch optionFilterProp="label" value={tags} onChange={setTags} placeholder="全部标签" options={tagOptions} />
-            </Form.Item>
-            <Button block onClick={() => { setScene(""); setTags([]); }}>清除筛选</Button>
-          </Form>
-        </div>
+      {selected && <Card size="small" className="workbench-panel sample-inspector-panel" styles={{ body: { padding: 14 } }}>
         <div className="sample-inspector-content">
-        {!selected ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="选择一张图片查看详情" /> : (
+        {selected && (
           <Space direction="vertical" style={{ width: "100%" }} size="middle">
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
               <Typography.Text strong>样本详情</Typography.Text>
@@ -352,7 +366,7 @@ export default function Assets() {
           </Space>
         )}
         </div>
-      </Card>
+      </Card>}
 
       <DatasetDetailDrawer dataset={current} open={datasetDetailOpen} onClose={() => setDatasetDetailOpen(false)} />
 
