@@ -179,7 +179,7 @@ def _claim_job(db):
     row = db.execute(
         """SELECT * FROM semantic_index_jobs
         WHERE status IN ('queued','retrying') AND next_run_at<=?
-        ORDER BY created_at LIMIT 1""",
+        ORDER BY next_run_at,created_at LIMIT 1""",
         (time.time(),),
     ).fetchone()
     if row is None:
@@ -332,7 +332,11 @@ def process_one_job() -> bool:
                 completed_at="__now__", last_error="",
             )
         if previous and previous["table_name"] != job["table_name"]:
-            store.drop_table(previous["table_name"], ignore_missing=True)
+            try:
+                store.drop_table(previous["table_name"], ignore_missing=True)
+            except Exception:
+                # The active pointer is already committed; cleanup can be retried later.
+                pass
         return True
 
     except Exception as exc:
