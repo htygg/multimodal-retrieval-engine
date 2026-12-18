@@ -11,6 +11,7 @@
 - [产品特性全景](docs/01-product/feature-map.md)
 - [数据资产与导入模板设计](docs/01-product/data-assets-and-ingestion.md)
 - [技术架构设计](docs/ARCHITECTURE.md)
+- [多模态语义检索设计](docs/02-architecture/semantic-retrieval.md)
 - [Web 控制台说明](docs/UI_CONSOLE.md)
 - [建设路线图](docs/ROADMAP.md)
 - [架构图（HTML）](docs/architecture.html)
@@ -55,7 +56,7 @@ Dataset 是平台管理的逻辑资产，不等同于单个 LanceDB Table。一�
 
 1. 新建数据集，输入项目名和数据集名。项目名用于分组，同项目内数据集名唯一。
 2. 导入 JPEG、PNG 或 WebP 图片，填写场景和可选描述。每张最多 10 MB、2400 万像素。按文件内容在数据集内去重。浏览器逐张提交，完成后显示导入结果。
-3. 按场景筛选，用文件名、描述或场景关键词查询，点击缩略图预览原图。参考图检索使用 16-bin RGB 颜色直方图与 4×4 空间特征组成的 192 维描述子，按 L2 距离排序，并返回综合、颜色和空间分布相似度分数。该能力仍属于传统视觉特征检索，不代表物体/场景语义理解；行人与车辆等语义区分需后续接入图文 Embedding 模型。上传参考图会在前端显示本地缩略预览。
+3. 按场景筛选，用文件名、描述或场景关键词查询，点击缩略图预览原图。默认传统检索使用 16-bin RGB 颜色直方图与 4×4 空间特征组成的 192 维描述子；切换到语义检索后，可通过配置的多模态 Embedding Provider 构建语义索引，支持文本搜图和图片语义搜图。语义索引需要在后端配置 API Key 并执行索引构建，未配置时传统检索仍可用。具体配置、模型区域限制和 API 说明见 [多模态语义检索设计](docs/02-architecture/semantic-retrieval.md)。上传参考图会在前端显示本地缩略预览。
 
 仅限可信本地环境，使用单进程 FastAPI。默认在 `./data/assets`（环境变量 `ASSET_ROOT`）保存 SQLite 目录和 LanceDB 图片表，包括原图及缩略图。每个数据集当前使用一张固定结构的图片表。新版特征表使用 `images_v2_<dataset_id>`；首次访问旧版 `images_<dataset_id>` 数据集时会按原始图片重建特征并迁移到新版表。版本号为物理表版本。尚无身份认证、项目授权和快照恢复，勿直接对外开放或导入敏感数据。
 

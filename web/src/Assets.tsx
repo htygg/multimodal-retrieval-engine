@@ -13,9 +13,11 @@ import DatasetDetailDrawer from "./DatasetDetailDrawer";
 type Dataset = { id: string; project: string; name: string; description: string; owner?: string; count?: number; status?: string };
 type Info = { scenes: Record<string, number>; count: number; partition_count: number; version: number; table: string; feature_version: string; fields: Record<string, string> };
 type TagDef = { name: string; category: string; color: string; source: string };
+type SemanticStatus = { enabled: boolean; configured: boolean; model?: string; dimension?: number; indexed_count: number; total_count: number; updated_at?: string; ready: boolean; needs_rebuild: boolean };
 type Hit = {
   id: string; filename: string; scene: string; tags: string[]; caption: string;
   width: number; height: number; similarity?: number; color_similarity?: number; spatial_similarity?: number;
+  semantic_score?: number; semantic_distance?: number; retrieval_mode?: string;
 };
 const root = "/api/v1/datasets";
 
@@ -38,6 +40,8 @@ export default function Assets() {
   const [scene, setScene] = useState("");
   const [tags, setTags] = useState<string[]>([]);
   const [keyword, setKeyword] = useState("");
+  const [searchMode, setSearchMode] = useState<"legacy" | "semantic">("legacy");
+  const [semanticStatus, setSemanticStatus] = useState<SemanticStatus>();
   const [reference, setReference] = useState<File>();
   const [referenceUrl, setReferenceUrl] = useState("");
   const [selected, setSelected] = useState<Hit>();
@@ -76,6 +80,7 @@ export default function Assets() {
     body.set("scene", scene);
     body.set("q", keyword);
     body.set("tags", tags.join(","));
+    body.set("mode", searchMode);
     if (reference) body.set("file", reference);
     try {
       const [meta, rows, definitions] = await Promise.all([
@@ -84,6 +89,9 @@ export default function Assets() {
         request<TagDef[]>(root + "/" + datasetId + "/tags"),
       ]);
       setInfo(meta); setImages(rows); setTagDefs(definitions);
+      request<SemanticStatus>(root + "/" + datasetId + "/semantic-index")
+        .then(setSemanticStatus)
+        .catch(() => setSemanticStatus(undefined));
       if (selected && !rows.some((row) => row.id === selected.id)) setSelected(undefined);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -94,7 +102,14 @@ export default function Assets() {
   useEffect(() => {
     if (!datasetId) return;
     void loadWorkspace();
-  }, [datasetId, scene, tags.join("|"), keyword, reference]);
+  }, [datasetId, scene, tags.join("|"), keyword, reference, searchMode]);
+
+  useEffect(() => {
+    if (!datasetId) { setSemanticStatus(undefined); return; }
+    request<SemanticStatus>(root + "/" + datasetId + "/semantic-index")
+      .then(setSemanticStatus)
+      .catch(() => setSemanticStatus(undefined));
+  }, [datasetId, info?.count]);
 
   useEffect(() => {
     if (!reference) { setReferenceUrl(""); return; }
@@ -112,6 +127,23 @@ export default function Assets() {
 
   const sceneOptions = useMemo(() => Object.keys(info?.scenes || {}).map((value) => ({ value, label: value + " (" + info!.scenes[value] + ")" })), [info]);
   const tagOptions = tagDefs.map((item) => ({ value: item.name, label: item.name }));
+
+  async function buildSemanticIndex() {
+    if (!datasetId) return;
+    setBusy(true);
+    try {
+      const result = await request<{ indexed_count: number; model: string; dimension: number }>(
+        root + "/" + datasetId + "/semantic-index/rebuild",
+        { method: "POST" },
+      );
+      message.success("语义索引构建完成：" + result.indexed_count + " 张图片 · " + result.model);
+      const status = await request<SemanticStatus>(root + "/" + datasetId + "/semantic-index");
+      setSemanticStatus(status);
+      await loadWorkspace();
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : String(e));
+    } finally { setBusy(false); }
+  }
 
   async function createDataset(values: { project: string; name: string; description?: string }) {
     setBusy(true);
@@ -272,8 +304,22 @@ export default function Assets() {
             </div>
           )}
           <div className="image-query-toolbar">
-            <Input.Search allowClear placeholder="搜索文件名、场景或描述" value={keyword} onChange={(event) => setKeyword(event.target.value)} />
+            <Select
+              value={searchMode}
+              onChange={(value: "legacy" | "semantic") => setSearchMode(value)}
+              style={{ width: 142 }}
+              options={[
+                { value: "legacy", label: "传统特征检索" },
+                { value: "semantic", label: "语义检索" },
+              ]}
+            />
+            <Input.Search allowClear placeholder={searchMode === "semantic" ? "描述你要查找的图片，例如：夜间道路上的挖掘机" : "搜索文件名、场景或描述"} value={keyword} onChange={(event) => setKeyword(event.target.value)} />
             <Button icon={<SearchOutlined />} onClick={() => document.getElementById("image-reference")?.click()}>以图搜图</Button>
+            {searchMode === "semantic" && semanticStatus?.configured && (
+              <Button loading={busy} onClick={() => void buildSemanticIndex()} disabled={!info?.count}>
+                {semanticStatus.indexed_count > 0 ? "重建语义索引" : "构建语义索引"}
+              </Button>
+            )}
             <input id="image-reference" type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(event) => setReference(event.target.files?.[0])} />
             <Popover
               trigger="click"
@@ -307,12 +353,20 @@ export default function Assets() {
             {tags.map((tag) => <Tag key={tag} closable onClose={() => setTags((old) => old.filter((item) => item !== tag))}>标签：{tag}</Tag>)}
             <Button type="link" size="small" onClick={() => { setScene(""); setTags([]); }}>清空</Button>
           </div>}
+          {searchMode === "semantic" && !semanticStatus?.configured && (
+            <Alert type="warning" showIcon message="语义模型尚未配置" description="请在后端 .env 配置 Embedding Provider。传统特征检索仍可正常使用。" />
+          )}
+          {searchMode === "semantic" && semanticStatus?.configured && (
+            <Alert type={semanticStatus.ready && !semanticStatus.needs_rebuild ? "success" : "info"} showIcon
+              message={semanticStatus.ready && !semanticStatus.needs_rebuild ? "语义索引已就绪" : "需要构建语义索引"}
+              description={semanticStatus.model + " · " + semanticStatus.dimension + " 维 · 已索引 " + semanticStatus.indexed_count + "/" + semanticStatus.total_count + " 张图片"} />
+          )}
           {reference && referenceUrl && (
-            <Alert type="info" showIcon message="以图搜图" description={<Space><Image src={referenceUrl} width={72} height={54} style={{ objectFit: "contain" }} /><span>{reference.name} · 当前使用颜色与空间分布特征排序，不代表语义相似度。</span></Space>} />
+            <Alert type="info" showIcon message="以图搜图" description={<Space><Image src={referenceUrl} width={72} height={54} style={{ objectFit: "contain" }} /><span>{reference.name} · {searchMode === "semantic" ? "使用多模态 Embedding 进行语义相似检索。" : "当前使用颜色与空间分布特征排序，不代表语义相似度。"}</span></Space>} />
           )}
           {error && <Alert type="error" showIcon message={error} />}
           <Spin spinning={loading}>
-            {!images.length && !loading ? <Empty description={info?.count ? "没有符合条件的图片" : "当前数据集暂无图片，请先导入样本"} /> : (
+            {!images.length && !loading ? <Empty description={searchMode === "semantic" && !keyword && !reference ? "输入自然语言描述或上传参考图片开始语义检索" : info?.count ? "没有符合条件的图片" : "当前数据集暂无图片，请先导入样本"} /> : (
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(165px,1fr))", gap: 12 }}>
                 {images.map((item) => (
                   <div key={item.id} style={{ border: selected?.id === item.id ? "2px solid #1677ff" : "1px solid #f0f0f0", borderRadius: 9, overflow: "hidden", background: "#fff" }}>
@@ -325,6 +379,9 @@ export default function Assets() {
                       <Typography.Text strong ellipsis style={{ display: "block", fontSize: 12 }} title={item.filename}>{item.filename}</Typography.Text>
                       <Tag color="blue" style={{ marginTop: 6 }}>{item.scene}</Tag>
                       <div style={{ minHeight: 23, marginTop: 3 }}>{(item.tags || []).slice(0, 3).map((tag) => <Tag key={tag}>{tag}</Tag>)}</div>
+                      {item.retrieval_mode === "semantic" && item.semantic_score !== undefined && (
+                        <Typography.Text type="secondary" style={{ fontSize: 11 }}>语义排序分 {item.semantic_score.toFixed(4)}</Typography.Text>
+                      )}
                       {item.similarity !== undefined && <div style={{ display: "grid", gap: 2 }}>
                         <Typography.Text type="secondary" style={{ fontSize: 11 }}>综合 {item.similarity.toFixed(1)}%</Typography.Text>
                         <Typography.Text type="secondary" style={{ fontSize: 10 }}>颜色 {item.color_similarity?.toFixed(1) ?? "-"}% · 空间 {item.spatial_similarity?.toFixed(1) ?? "-"}%</Typography.Text>
