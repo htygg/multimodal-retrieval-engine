@@ -839,6 +839,7 @@ def delete_image(dataset_id: str, key: str, images=Depends(table), db=Depends(ca
         raise HTTPException(404, "图片不存在")
     deleted_bytes = len(rows[0]["original"] or b"")
     images.delete("id = '" + key + "'")
+    _mark_semantic_index_stale(dataset_id, db)
     _refresh_stats(images, dataset_id, db, storage_delta=-deleted_bytes)
     return Response(status_code=204)
 
@@ -860,6 +861,7 @@ def batch_delete_images(
         return {"deleted": 0}
     deleted_bytes = sum(len(row["original"] or b"") for row in rows)
     images.delete(predicate)
+    _mark_semantic_index_stale(dataset_id, db)
     _refresh_stats(images, dataset_id, db, storage_delta=-deleted_bytes)
     return {"deleted": len(rows)}
 
