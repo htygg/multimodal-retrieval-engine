@@ -564,7 +564,7 @@ def semantic_index_status(
     provider = get_embedding_provider()
     row = db.execute(
         "SELECT model,dimension,table_name,indexed_count,is_stale,updated_at "
-        "FROM semantic_indexes WHERE dataset_id=?,
+        "FROM semantic_indexes WHERE dataset_id=?",
         (dataset_id,),
     ).fetchone()
     return {
@@ -644,10 +644,10 @@ def rebuild_dataset_semantic_index(
         raise HTTPException(500, f"语义索引写入失败：{exc}") from exc
 
     db.execute(
-        """INSERT INTO semantic_indexes(dataset_id,model,dimension,table_name,indexed_count)
-        VALUES(?,?,?,?,?) ON CONFLICT(dataset_id) DO UPDATE SET
+        """INSERT INTO semantic_indexes(dataset_id,model,dimension,table_name,indexed_count,is_stale)
+        VALUES(?,?,?,?,?,0) ON CONFLICT(dataset_id) DO UPDATE SET
         model=excluded.model, dimension=excluded.dimension, table_name=excluded.table_name,
-        indexed_count=excluded.indexed_count, updated_at=CURRENT_TIMESTAMP""",
+        indexed_count=excluded.indexed_count, is_stale=0, updated_at=CURRENT_TIMESTAMP""",
         (dataset_id, provider.model, provider.dimension, table_name, indexed),
     )
     db.commit()
