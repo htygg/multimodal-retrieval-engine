@@ -180,7 +180,7 @@ def datasets(db=Depends(catalog)):
             FROM dataset_stats WHERE dataset_id=?""",
             (item["id"],),
         ).fetchone()
-        if stat is None or stat["scene_counts_json"] == "{}":
+        if stat is None or (stat["record_count"] > 0 and stat["scene_counts_json"] == "{}"):
             # One-time backfill for datasets created before aggregate statistics existed.
             rows = images.search().select(["scene", "original"]).limit(None).to_arrow()
             scenes = Counter(rows["scene"].to_pylist())
@@ -306,13 +306,17 @@ def overview(db=Depends(catalog)):
 
 
 @router.get("/{dataset_id}")
-def detail(images=Depends(table)):
-    scenes = Counter(
-        images.search().select(["scene"]).limit(None).to_arrow()["scene"].to_pylist()
-    )
+def detail(dataset_id: str, images=Depends(table), db=Depends(catalog)):
+    # Reuse the catalog aggregate; detail reads should not rescan every image row.
+    datasets(db)
+    stat = db.execute(
+        "SELECT record_count, scene_counts_json FROM dataset_stats WHERE dataset_id=?",
+        (dataset_id,),
+    ).fetchone()
+    scenes = Counter(json.loads(stat["scene_counts_json"])) if stat else Counter()
     return {
         "scenes": scenes,
-        "count": sum(scenes.values()),
+        "count": stat["record_count"] if stat else 0,
         "partition_count": len(scenes),
         "version": images.version,
         "table": images.name,
