@@ -1,6 +1,6 @@
 # 产品与技术建设路线图
 
-[产品定义](01-product/product-vision.md) · [特性矩阵](01-product/feature-map.md) · [数据资产与导入设计](01-product/data-assets-and-ingestion.md)
+[产品定义](01-product/product-vision.md) · [特性矩阵](01-product/feature-map.md) · [数据资产与导入设计](01-product/data-assets-and-ingestion.md) · [图片工作台设计](01-product/image-workbench.md)
 
 ## 一、建设策略
 
