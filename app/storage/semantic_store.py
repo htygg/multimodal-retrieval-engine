@@ -5,6 +5,7 @@ import hashlib
 import re
 from collections.abc import Iterable
 from threading import Lock
+from uuid import uuid4
 from typing import Any
 
 import lancedb
@@ -14,7 +15,7 @@ import pyarrow as pa
 def semantic_table_name(dataset_id: str, model: str, dimension: int) -> str:
     profile = hashlib.sha1(f"{model}:{dimension}".encode()).hexdigest()[:10]
     safe_id = re.sub(r"[^a-zA-Z0-9_]", "_", dataset_id)
-    return f"semantic_{safe_id}_{profile}"
+    return f"semantic_{safe_id}_{profile}_{uuid4().hex[:8]}"
 
 
 def semantic_schema(dimension: int) -> pa.Schema:
@@ -52,33 +53,16 @@ def _rebuild_semantic_table(
     dimension: int,
     batches: Iterable[list[dict[str, Any]]],
 ) -> int:
-    """Build a replacement table in bounded batches, then swap it into place."""
+    """Build a new immutable-profile table; Catalog switches the active pointer."""
     db = lancedb.connect(uri)
-    staging = name + "_staging"
-    backup = name + "_backup"
-    names = set(db.table_names())
-    if staging in names:
-        db.drop_table(staging, ignore_missing=True)
-    if backup in names:
-        db.drop_table(backup, ignore_missing=True)
-
-    table = db.create_table(staging, schema=semantic_schema(dimension))
+    table = db.create_table(name, schema=semantic_schema(dimension))
     indexed = 0
-    for rows in batches:
-        if rows:
-            table.add(rows)
-            indexed += len(rows)
-
-    names = set(db.table_names())
-    had_target = name in names
-    if had_target:
-        db.rename_table(name, backup)
     try:
-        db.rename_table(staging, name)
+        for rows in batches:
+            if rows:
+                table.add(rows)
+                indexed += len(rows)
     except Exception:
-        if had_target:
-            db.rename_table(backup, name)
+        db.drop_table(name, ignore_missing=True)
         raise
-    if had_target:
-        db.drop_table(backup, ignore_missing=True)
     return indexed
