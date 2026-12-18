@@ -178,6 +178,8 @@ def _claim_job(db):
 
 
 def _update_job(db, job_id: str, **values):
+    if values.get("completed_at") == "__now__":
+        values["completed_at"] = time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime())
     assignments = ", ".join(f"{key}=?" for key in values)
     db.execute(
         f"UPDATE semantic_index_jobs SET {assignments},updated_at=CURRENT_TIMESTAMP WHERE id=?",
@@ -216,7 +218,7 @@ def process_one_job() -> bool:
             ).fetchone()
             if cancelled and cancelled["cancel_requested"]:
                 _cleanup_staging(uri, job["table_name"])
-                _update_job(db, job["id"], status="cancelled", completed_at="CURRENT_TIMESTAMP")
+                _update_job(db, job["id"], status="cancelled", completed_at="__now__")
                 return True
 
             dataset = db.execute(
