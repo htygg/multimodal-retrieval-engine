@@ -6,7 +6,7 @@ import {
   DatabaseOutlined, DeploymentUnitOutlined, FileSearchOutlined,
   MenuFoldOutlined, MenuUnfoldOutlined,
   SearchOutlined, SettingOutlined, TeamOutlined,
-  PlusOutlined, EditOutlined,
+  PlusOutlined, MoreOutlined, EditOutlined,
   EnvironmentOutlined, FileImageOutlined, AudioOutlined, VideoCameraOutlined,
   TableOutlined, DownloadOutlined,
 } from '@ant-design/icons'
