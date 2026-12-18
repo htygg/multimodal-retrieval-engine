@@ -29,7 +29,8 @@
 - [x] 数据集列表与详情读取真实 LanceDB 数据
 - [x] 平台总览读取真实 Dataset / 样本 / 表 / 容量统计
 - [x] 旧版 SQLite 统计表向新统计字段的增量迁移
-- [ ] CI 全量运行与实际运行环境验收（当前 PR 尚未获得 Actions 运行结果）
+- [x] CI 全量运行：pytest、ruff check、TypeScript 检查与 Vite build 均通过
+- [ ] 实际运行环境端到端验收（需使用目标环境导入真实数据验证）
 
 **边界**：当前每个 Dataset 仍对应一张固定结构的图片表；不代表多模态 DatasetTable、动态 Schema、版本快照、权限、质量评测和导入任务已经实现。容量为原始图片字节数；业务场景分布不等于 Lance Fragment 或 IVF 分区。
 
