@@ -125,7 +125,61 @@ Search 使用 multipart/form-data：
 
 API Key 只保存在服务端环境变量，不下发到浏览器，也不能提交到 Git。
 
-## 8. 当前边界与下一步
+## 8. 异步索引任务（P1.2.2）
+
+语义索引构建改为持久化后台任务。HTTP API 只负责创建任务、查询进度、取消和重试，不再等待全量图片完成 Embedding。
+
+### 任务状态
+
+```text
+queued → running → queued → running → completed
+                    ↘ retrying → queued
+                    ↘ failed
+queued/running → cancelled
+```
+
+- `queued`：等待 Worker 领取。
+- `running`：正在处理一个批次。
+- `retrying`：当前批次失败，按指数退避等待重试。
+- `completed`：全部图片完成并切换 Catalog 当前索引指针。
+- `failed`：超过最大重试次数，可人工重新执行。
+- `cancelled`：用户取消，当前批次边界停止。
+
+### 持久化与断点续跑
+
+SQLite Catalog 新增 `semantic_index_jobs`，记录任务、模型 Profile、目标 LanceDB 表、批次大小、总量、已处理量、offset checkpoint、重试次数、下次执行时间、取消标志和错误信息。
+
+每个任务写入唯一 staging 表。每批处理成功后才更新 checkpoint。若进程在 LanceDB 写入成功、SQLite checkpoint 尚未提交时退出，重跑该批会先按图片 ID 删除 staging 中同批记录，再写入新向量，避免重复数据。进程重启时将遗留的 running 任务恢复为 queued，从最近一次已提交的 checkpoint 继续。
+
+### Worker 与部署边界
+
+当前 Worker 由 FastAPI lifespan 启动，采用单进程后台线程，每次处理一个批次，批次之间让出执行权。SQLite 持久化任务状态，LanceDB 保存向量。当前部署要求单个 FastAPI Worker 进程；不能直接横向启动多个 Uvicorn/Gunicorn Worker 或多副本共同消费本地 SQLite/LanceDB。
+
+未来多实例生产部署应替换为具备原子 claim、租约、心跳和死信队列的共享任务系统（如 Redis Streams / RabbitMQ / Kafka + 独立 Worker），而不是依赖进程内锁。
+
+### API
+
+| Method | Endpoint | 用途 |
+|---|---|---|
+| POST | `/api/v1/datasets/{id}/semantic-index/rebuild` | 创建索引任务，返回 202 和 job_id |
+| GET | `/api/v1/datasets/{id}/semantic-index/jobs` | 查询任务历史 |
+| GET | `/api/v1/datasets/{id}/semantic-index/jobs/{job_id}` | 查询进度和错误 |
+| POST | `/api/v1/datasets/{id}/semantic-index/jobs/{job_id}/cancel` | 请求取消 |
+| POST | `/api/v1/datasets/{id}/semantic-index/jobs/{job_id}/retry` | 重新执行失败/取消任务 |
+
+当前默认批次大小 16，可通过请求参数调整为 1–64。单批失败最多自动重试 5 次，采用 2 秒起步、最高 300 秒的指数退避。取消在批次边界生效；正在进行的模型 API 调用不会被强制中断。
+
+### 一致性保护
+
+- 创建任务时记录图片主表版本；处理过程中发现版本变化则停止任务，不发布不完整索引。
+- 只有全量批次成功后才更新 `semantic_indexes` 当前表指针。
+- 旧的已发布索引在新索引成功发布后才清理。
+- 同一 Dataset 同时只允许一个 queued/running/retrying 任务。
+- 任务重试沿用原 staging 表与 checkpoint；用户重新发起任务则创建新的 staging 表。
+
+当前仍需后续补齐：任务心跳/租约、多进程协调、单图片永久失败隔离、指标告警和大规模压测。
+
+## 9. 当前边界与下一步
 
 当前已实现的首个垂直切片：
 - Provider SPI 与 DashScope REST 适配。
@@ -135,11 +189,11 @@ API Key 只保存在服务端环境变量，不下发到浏览器，也不能提
 - stale 检测和 UI 模式切换。
 
 后续切片：
-1. 异步 IndexJob、批次进度、失败重试和断点续跑。
-2. 向量索引创建策略、召回性能和规模测试。
-3. BM25 / FTS + 向量召回 + RRF 混合排序。
-4. Qwen3-VL-Reranker 精排与检索解释。
-5. 视频帧、音频片段和文档图像接入。
-6. 自建 GPU 推理 Provider、限流、缓存和模型健康检查。
+1. 向量索引创建策略、召回性能和规模测试。
+2. BM25 / FTS + 向量召回 + RRF 混合排序。
+3. Qwen3-VL-Reranker 精排与检索解释。
+4. 视频帧、音频片段和文档图像接入。
+5. 自建 GPU 推理 Provider、限流、缓存和模型健康检查。
 
-生产化前必须补充：身份鉴权、API Key 管理、配额、并发写入策略、持久化任务队列、指标/日志/追踪和压测。
+
+生产化前必须补充：身份鉴权、API Key 管理、配额、并发写入策略、多实例共享任务队列与租约、指标/日志/追踪和压测。

@@ -2,9 +2,10 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from app.api.assets import router as assets_router
+from app.api.assets import catalog, router as assets_router
 from app.api.routes import router
 from app.core.config import get_settings
+from app.services.index_jobs import SemanticIndexWorker
 from app.storage.lancedb_store import LanceDBStore
 
 
@@ -12,7 +13,16 @@ from app.storage.lancedb_store import LanceDBStore
 async def lifespan(app: FastAPI):
     settings = get_settings()
     app.state.store = LanceDBStore(settings.lancedb_uri)
+    catalog_generator = catalog()
+    catalog_db = next(catalog_generator)
+    catalog_db.commit()
+    catalog_generator.close()
+    worker = SemanticIndexWorker()
+    if settings.semantic_embedding_enabled and settings.semantic_embedding_api_key:
+        worker.start()
+    app.state.semantic_index_worker = worker
     yield
+    worker.stop()
     app.state.store.close()
 
 
