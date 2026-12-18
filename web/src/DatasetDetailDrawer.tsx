@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import {
-  Alert, Descriptions, Drawer, Empty, Spin, Statistic, Table, Tabs, Tag, Typography,
+  Alert, Descriptions, Drawer, Empty, Space, Spin, Statistic, Table, Tabs, Tag, Typography,
 } from "antd";
 import type { ColumnsType } from "antd/es/table";
 
