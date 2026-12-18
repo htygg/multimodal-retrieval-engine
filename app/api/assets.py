@@ -383,12 +383,22 @@ def decode(file):
 def ingest(
     file: UploadFile,
     scene: str = Form(max_length=80),
+    tags: str = Form("[]", max_length=2000),
     caption: str = Form("", max_length=500),
     images=Depends(table),
     db=Depends(catalog),
 ):
     if not scene.strip():
         raise HTTPException(422, "请填写场景")
+    try:
+        parsed_tags = json.loads(tags)
+        if not isinstance(parsed_tags, list) or len(parsed_tags) > 30 or any(not isinstance(tag, str) for tag in parsed_tags):
+            raise ValueError("invalid tags")
+        parsed_tags = list(dict.fromkeys(tag.strip() for tag in parsed_tags if tag.strip()))
+        if any(len(tag) > 64 for tag in parsed_tags):
+            raise ValueError("tag too long")
+    except (ValueError, json.JSONDecodeError) as exc:
+        raise HTTPException(422, "标签格式不正确") from exc
     raw, image, vector = decode(file)
     key = hashlib.sha256(raw).hexdigest()
     width, height = image.size
@@ -399,6 +409,7 @@ def ingest(
         id=key,
         filename=file.filename,
         scene=scene.strip(),
+        tags=parsed_tags,
         caption=caption.strip(),
         width=width,
         height=height,
@@ -470,6 +481,7 @@ def search(
     file: UploadFile | None = None,
     q: str = Form("", max_length=100),
     scene: str = Form("", max_length=80),
+    tags: str = Form("", max_length=1000),
     offset: int = Query(0, ge=0),
     limit: int = Query(24, ge=1, le=100),
     images=Depends(table),
@@ -493,6 +505,11 @@ def search(
             )
             + ")"
         )
+    if tags.strip():
+        selected_tags = [tag.strip() for tag in tags.split(",") if tag.strip()]
+        for tag in selected_tags[:10]:
+            safe_tag = tag.replace("'", "''")
+            filters.append(f"list_contains(tags, '{safe_tag}')")
     if filters:
         query = query.where(" AND ".join(filters))
 
@@ -500,6 +517,7 @@ def search(
     results = []
     for row in rows:
         item = {key: row.get(key) for key in columns}
+        item["tags"] = item.get("tags") or []
         if reference_vector:
             item.update(_similarity(reference_vector, row["vector"]))
             item["distance"] = round(_distance(reference_vector, row["vector"]), 5)
