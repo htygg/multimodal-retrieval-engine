@@ -238,3 +238,75 @@ def test_v2_lance_table_migrates_to_tags_schema(tmp_path, monkeypatch):
         assert results[0]["tags"] == []
         assert "tags" in detail.json()["fields"]
         assert "images_v2_" + dataset_id not in store.table_names()
+
+
+def test_semantic_image_index_and_text_search(tmp_path, monkeypatch):
+    from PIL import Image
+
+    class FakeEmbeddingProvider:
+        model = "fake-multimodal"
+        dimension = 3
+
+        def embed_images(self, items):
+            vectors = []
+            for raw, _mime in items:
+                with Image.open(BytesIO(raw)) as image:
+                    red, green, blue = image.convert("RGB").getpixel((0, 0))
+                vectors.append([1.0, 0.0, 0.0] if red > blue else [0.0, 1.0, 0.0])
+            return vectors
+
+        def embed_text(self, text):
+            return [1.0, 0.0, 0.0] if "car" in text.lower() else [0.0, 1.0, 0.0]
+
+    monkeypatch.setattr(get_settings(), "asset_root", str(tmp_path))
+    monkeypatch.setattr("app.api.assets.get_embedding_provider", lambda: FakeEmbeddingProvider())
+    url = "/api/v1/datasets"
+
+    with TestClient(create_app()) as client:
+        created = client.post(url, json={"project": "semantic", "name": "traffic"})
+        assert created.status_code == 201, created.text
+        dataset_id = created.json()["id"]
+        path = url + "/" + dataset_id
+
+        red = client.post(
+            path + "/images",
+            files={"file": ("red.png", picture("red")["file"][1], "image/png")},
+            data={"scene": "vehicle", "tags": '["car"]', "caption": "red car"},
+        )
+        blue = client.post(
+            path + "/images",
+            files={"file": ("blue.png", picture("blue")["file"][1], "image/png")},
+            data={"scene": "pedestrian", "tags": '["person"]', "caption": "blue pedestrian"},
+        )
+        assert red.status_code == 200 and blue.status_code == 200
+
+        status = client.get(path + "/semantic-index")
+        assert status.status_code == 200
+        assert status.json()["enabled"] is True
+        assert status.json()["indexed_count"] == 0
+
+        rebuilt = client.post(path + "/semantic-index/rebuild")
+        assert rebuilt.status_code == 200, rebuilt.text
+        assert rebuilt.json()["indexed_count"] == 2
+
+        text_query = client.post(
+            path + "/search", data={"mode": "semantic", "q": "find a car"}
+        )
+        assert text_query.status_code == 200, text_query.text
+        assert text_query.json()[0]["caption"] == "red car"
+        assert text_query.json()[0]["retrieval_mode"] == "semantic"
+
+        image_query = client.post(
+            path + "/search",
+            files={"file": ("query.png", picture("red")["file"][1], "image/png")},
+            data={"mode": "semantic"},
+        )
+        assert image_query.status_code == 200, image_query.text
+        assert image_query.json()[0]["caption"] == "red car"
+
+        filtered = client.post(
+            path + "/search",
+            data={"mode": "semantic", "q": "find a car", "scene": "pedestrian"},
+        )
+        assert filtered.status_code == 200, filtered.text
+        assert filtered.json()[0]["caption"] == "blue pedestrian"
