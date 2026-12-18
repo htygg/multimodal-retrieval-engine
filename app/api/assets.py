@@ -163,12 +163,16 @@ def datasets(db=Depends(catalog)):
     for row in db.execute("SELECT * FROM datasets ORDER BY rowid DESC"):
         item = dict(row)
         images = _dataset_table(item["id"])
-        scenes = Counter(
-            images.search().select(["scene"]).limit(None).to_arrow()["scene"].to_pylist()
-        )
-        item["count"] = sum(scenes.values())
+        scene_values = images.search().select(["scene"]).limit(None).to_arrow()["scene"].to_pylist()
+        scenes = Counter(scene_values)
+        originals = images.search().select(["original"]).limit(None).to_arrow()["original"].to_pylist()
+        item["count"] = len(scene_values)
         item["partition_count"] = len(scenes)
+        item["table_count"] = 1
         item["table"] = images.name
+        item["storage_bytes"] = sum(len(value) for value in originals if value)
+        item["modalities"] = ["图片"] if item["count"] else []
+        item["status"] = "可用" if item["count"] else "空数据集"
         result.append(item)
     return result
 
@@ -234,6 +238,22 @@ def ingest(
             return {"id": key, "duplicate": True}
         images.add([row])
     return {"id": key, "duplicate": False}
+
+
+@router.get("/overview")
+def overview(db=Depends(catalog)):
+    rows = datasets(db)
+    return {
+        "dataset_count": len(rows),
+        "record_count": sum(row["count"] for row in rows),
+        "table_count": sum(row["table_count"] for row in rows),
+        "storage_bytes": sum(row["storage_bytes"] for row in rows),
+        "modality_counts": {"图片": sum(row["count"] for row in rows)},
+        "scene_count": sum(row["partition_count"] for row in rows),
+        "recent_datasets": rows[:8],
+        "metrics_available": False,
+        "metrics_note": "当前版本尚未接入检索请求与服务性能指标采集。",
+    }
 
 
 @router.get("/{dataset_id}")
