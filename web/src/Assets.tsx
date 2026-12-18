@@ -1,318 +1,366 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
-  Alert, Button, Card, Empty, Form, Image, Input, Modal, Progress, Select,
-  Space, Spin, Tag, Typography, message,
+  Alert, Button, Card, Checkbox, Empty, Form, Image, Input, Modal, Popconfirm,
+  Select, Space, Spin, Tag, Typography, Upload, message,
 } from "antd";
-import { PlusOutlined, SearchOutlined, UploadOutlined } from "@ant-design/icons";
+import {
+  AppstoreOutlined, DeleteOutlined, EditOutlined, FilterOutlined,
+  PlusOutlined, SearchOutlined, TagsOutlined, UploadOutlined,
+} from "@ant-design/icons";
+import type { UploadFile, UploadProps } from "antd";
 
-type Dataset = { id: string; project: string; name: string; description: string };
-type Info = {
-  scenes: Record<string, number>;
-  count: number;
-  partition_count: number;
-  version: number;
-  table: string;
-  feature_version: string;
-  fields: Record<string, string>;
-};
+type Dataset = { id: string; project: string; name: string; description: string; owner?: string; count?: number; status?: string };
+type Info = { scenes: Record<string, number>; count: number; partition_count: number; version: number; table: string; feature_version: string; fields: Record<string, string> };
+type TagDef = { name: string; category: string; color: string; source: string };
 type Hit = {
-  id: string; filename: string; scene: string; caption: string;
-  width: number; height: number;
-  similarity?: number; color_similarity?: number; spatial_similarity?: number;
+  id: string; filename: string; scene: string; tags: string[]; caption: string;
+  width: number; height: number; similarity?: number; color_similarity?: number; spatial_similarity?: number;
 };
 const root = "/api/v1/datasets";
-const accept = "image/jpeg,image/png,image/webp";
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, init);
-  if (!res.ok) {
-    const data = await res.json().catch(() => ({}));
-    throw new Error(typeof data.detail === "string" ? data.detail : `请求失败（${res.status}）`);
+  const response = await fetch(url, init);
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    throw new Error(typeof data.detail === "string" ? data.detail : "请求失败（" + response.status + "）");
   }
-  return res.json();
+  if (response.status === 204) return undefined as T;
+  return response.json();
 }
 
 export default function Assets() {
-  const [list, setList] = useState<Dataset[]>([]);
-  const [id, select] = useState("");
-  const [error, fail] = useState("");
-  const [open, show] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const current = list.find((d) => d.id === id);
-
-  async function loadDatasets() {
-    try {
-      const rows = await request<Dataset[]>(root);
-      setList(rows);
-      if (!id && rows.length) select(rows[0].id);
-      else if (id && !rows.some((row) => row.id === id)) select(rows[0]?.id || "");
-      fail("");
-    } catch (e) {
-      fail(e instanceof Error ? e.message : String(e));
-    }
-  }
-  useEffect(() => { void loadDatasets(); }, []);
-
-  async function create(data: Omit<Dataset, "id">) {
-    setBusy(true);
-    try {
-      const d = await request<Dataset>(root, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(data),
-      });
-      setList((old) => [d, ...old]);
-      select(d.id);
-      show(false);
-      fail("");
-      message.success("数据集创建成功");
-    } catch (e) {
-      message.error(e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <Space direction="vertical" size="large" style={{ width: "100%" }}>
-      <Space wrap>
-        <Select
-          style={{ width: 340 }}
-          placeholder="选择项目和数据集"
-          showSearch
-          optionFilterProp="label"
-          value={id || undefined}
-          onChange={select}
-          options={list.map((d) => ({ value: d.id, label: d.project + " / " + d.name }))}
-        />
-        <Button icon={<PlusOutlined />} onClick={() => show(true)}>新建数据集</Button>
-        <Button onClick={() => void loadDatasets()}>刷新列表</Button>
-      </Space>
-      {error ? <Alert type="error" message={error} /> : current ? (
-        <Gallery key={id} dataset={current} />
-      ) : <Empty description="新建数据集后即可导入图片" />}
-      <Modal open={open} title="新建图片数据集" onCancel={() => show(false)} footer={null} destroyOnHidden>
-        <Form layout="vertical" onFinish={create}>
-          <Form.Item name="project" label="项目名称" rules={[{ required: true, whitespace: true }]}>
-            <Input maxLength={80} placeholder="例如 traffic-demo" />
-          </Form.Item>
-          <Form.Item name="name" label="数据集名称" rules={[{ required: true, whitespace: true }]}>
-            <Input maxLength={100} placeholder="例如 traffic_images" />
-          </Form.Item>
-          <Form.Item name="description" label="描述"><Input.TextArea maxLength={500} /></Form.Item>
-          <Button type="primary" htmlType="submit" loading={busy}>创建</Button>
-        </Form>
-      </Modal>
-    </Space>
-  );
-}
-
-function Similarity({ hit }: { hit: Hit }) {
-  if (hit.similarity === undefined) return null;
-  return (
-    <div style={{ marginTop: 10 }}>
-      <Space align="center" style={{ width: "100%", justifyContent: "space-between" }}>
-        <Typography.Text strong>综合相似度</Typography.Text>
-        <Typography.Text strong style={{ color: hit.similarity >= 75 ? "#159765" : undefined }}>
-          {hit.similarity.toFixed(1)}%
-        </Typography.Text>
-      </Space>
-      <Progress percent={hit.similarity} showInfo={false} size="small" />
-      <Space wrap size={[12, 4]}>
-        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-          颜色 {hit.color_similarity?.toFixed(1)}%
-        </Typography.Text>
-        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-          空间分布 {hit.spatial_similarity?.toFixed(1)}%
-        </Typography.Text>
-      </Space>
-    </div>
-  );
-}
-
-function Gallery({ dataset }: { dataset: Dataset }) {
-  const url = root + "/" + dataset.id;
-  const [info, update] = useState<Info>();
-  const [hits, setHits] = useState<Hit[]>([]);
+  const [datasets, setDatasets] = useState<Dataset[]>([]);
+  const [datasetId, setDatasetId] = useState("");
+  const [info, setInfo] = useState<Info>();
+  const [images, setImages] = useState<Hit[]>([]);
+  const [tagDefs, setTagDefs] = useState<TagDef[]>([]);
   const [scene, setScene] = useState("");
+  const [tags, setTags] = useState<string[]>([]);
   const [keyword, setKeyword] = useState("");
-  const [submittedKeyword, setSubmittedKeyword] = useState("");
   const [reference, setReference] = useState<File>();
   const [referenceUrl, setReferenceUrl] = useState("");
-  const [page, setPage] = useState(0);
-  const [loading, load] = useState(true);
-  const [error, fail] = useState("");
-  const [revision, refresh] = useState(0);
-  const [open, show] = useState(false);
-  const [files, pick] = useState<File[]>([]);
+  const [selected, setSelected] = useState<Hit>();
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [uploadOpen, setUploadOpen] = useState(false);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [files, setFiles] = useState<UploadFile[]>([]);
+  const [uploadScene, setUploadScene] = useState("");
+  const [uploadTags, setUploadTags] = useState<string[]>([]);
+  const [uploadCaption, setUploadCaption] = useState("");
   const [busy, setBusy] = useState(false);
-  const [report, setReport] = useState("");
+  const [editScene, setEditScene] = useState("");
+  const [editTags, setEditTags] = useState<string[]>([]);
+  const [editCaption, setEditCaption] = useState("");
+  const [batchOpen, setBatchOpen] = useState(false);
+  const [batchScene, setBatchScene] = useState("");
+  const [batchTags, setBatchTags] = useState<string[]>([]);
+  const current = datasets.find((item) => item.id === datasetId);
+
+  async function loadDatasets() {
+    const rows = await request<Dataset[]>(root);
+    setDatasets(rows);
+    if (!datasetId && rows.length) setDatasetId(rows[0].id);
+    else if (datasetId && !rows.some((row) => row.id === datasetId)) setDatasetId(rows[0]?.id || "");
+  }
+
+  async function loadWorkspace() {
+    if (!datasetId) { setImages([]); setInfo(undefined); return; }
+    setLoading(true); setError("");
+    const body = new FormData();
+    body.set("scene", scene);
+    body.set("q", keyword);
+    body.set("tags", tags.join(","));
+    if (reference) body.set("file", reference);
+    try {
+      const [meta, rows, definitions] = await Promise.all([
+        request<Info>(root + "/" + datasetId),
+        request<Hit[]>(root + "/" + datasetId + "/search?limit=100", { method: "POST", body }),
+        request<TagDef[]>(root + "/" + datasetId + "/tags"),
+      ]);
+      setInfo(meta); setImages(rows); setTagDefs(definitions);
+      if (selected && !rows.some((row) => row.id === selected.id)) setSelected(undefined);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally { setLoading(false); }
+  }
+
+  useEffect(() => { void loadDatasets().catch((e) => setError(String(e))); }, []);
+  useEffect(() => {
+    if (!datasetId) return;
+    void loadWorkspace();
+  }, [datasetId, scene, tags.join("|"), keyword, reference]);
 
   useEffect(() => {
     if (!reference) { setReferenceUrl(""); return; }
-    const objectUrl = URL.createObjectURL(reference);
-    setReferenceUrl(objectUrl);
-    return () => URL.revokeObjectURL(objectUrl);
+    const url = URL.createObjectURL(reference);
+    setReferenceUrl(url);
+    return () => URL.revokeObjectURL(url);
   }, [reference]);
 
   useEffect(() => {
-    let active = true;
-    load(true);
-    fail("");
-    const body = new FormData();
-    body.set("scene", scene);
-    body.set("q", submittedKeyword);
-    if (reference) body.set("file", reference);
-    Promise.all([
-      request<Info>(url),
-      request<Hit[]>(url + "/search?limit=25&offset=" + page * 24, { method: "POST", body }),
-    ])
-      .then(([meta, rows]) => {
-        if (active) { update(meta); setHits(rows); }
-      })
-      .catch((e) => {
-        if (active) { fail(e instanceof Error ? e.message : String(e)); setHits([]); }
-      })
-      .finally(() => { if (active) load(false); });
-    return () => { active = false; };
-  }, [url, scene, submittedKeyword, reference, page, revision]);
+    if (!selected) return;
+    setEditScene(selected.scene);
+    setEditTags(selected.tags || []);
+    setEditCaption(selected.caption || "");
+  }, [selected]);
 
-  async function upload(values: { scene: string; caption?: string }) {
+  const sceneOptions = useMemo(() => Object.keys(info?.scenes || {}).map((value) => ({ value, label: value + " (" + info!.scenes[value] + ")" })), [info]);
+  const tagOptions = tagDefs.map((item) => ({ value: item.name, label: item.name }));
+
+  async function createDataset(values: { project: string; name: string; description?: string }) {
+    setBusy(true);
+    try {
+      const created = await request<Dataset>(root, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(values),
+      });
+      message.success("数据集创建成功");
+      setCreateOpen(false);
+      await loadDatasets();
+      setDatasetId(created.id);
+    } catch (e) { message.error(e instanceof Error ? e.message : String(e)); }
+    finally { setBusy(false); }
+  }
+
+  async function uploadImages() {
+    if (!datasetId || !files.length || !uploadScene.trim()) return;
     setBusy(true);
     let added = 0, duplicates = 0;
     const errors: string[] = [];
-    for (const file of files) {
+    for (const item of files) {
+      if (!item.originFileObj) continue;
       const body = new FormData();
-      body.set("file", file);
-      body.set("scene", values.scene);
-      body.set("caption", values.caption || "");
+      body.set("file", item.originFileObj);
+      body.set("scene", uploadScene.trim());
+      body.set("tags", JSON.stringify(uploadTags));
+      body.set("caption", uploadCaption);
       try {
-        const result = await request<{ duplicate: boolean }>(url + "/images", { method: "POST", body });
+        const result = await request<{ duplicate: boolean }>(root + "/" + datasetId + "/images", { method: "POST", body });
         if (result.duplicate) duplicates++; else added++;
-      } catch (e) { errors.push(file.name + "：" + (e instanceof Error ? e.message : String(e))); }
+      } catch (e) { errors.push(item.name + ": " + (e instanceof Error ? e.message : String(e))); }
     }
-    setReport(`新增 ${added} 张，重复 ${duplicates} 张，失败 ${errors.length} 张。` + errors.join(" / "));
-    setBusy(false);
-    show(false);
-    pick([]);
-    refresh((n) => n + 1);
+    setBusy(false); setUploadOpen(false); setFiles([]);
+    setUploadScene(""); setUploadTags([]); setUploadCaption("");
+    message.info("新增 " + added + " 张，重复 " + duplicates + " 张，失败 " + errors.length + " 张");
+    if (errors.length) message.error(errors.slice(0, 3).join("；"));
+    await loadWorkspace();
+    await loadDatasets();
   }
 
-  function clearReference() {
-    setReference(undefined);
-    setPage(0);
-    const input = document.getElementById("reference-image") as HTMLInputElement | null;
-    if (input) input.value = "";
+  async function saveImage() {
+    if (!selected || !datasetId) return;
+    setBusy(true);
+    try {
+      await request(root + "/" + datasetId + "/images/" + selected.id, {
+        method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ scene: editScene, tags: editTags, caption: editCaption }),
+      });
+      message.success("图片信息已更新");
+      await loadWorkspace();
+      setSelected((old) => old ? { ...old, scene: editScene, tags: editTags, caption: editCaption } : old);
+    } catch (e) { message.error(e instanceof Error ? e.message : String(e)); }
+    finally { setBusy(false); }
   }
+
+  async function deleteImage(item: Hit) {
+    try {
+      await request(root + "/" + datasetId + "/images/" + item.id, { method: "DELETE" });
+      message.success("图片已删除");
+      setSelected(undefined);
+      setSelectedIds((old) => old.filter((id) => id !== item.id));
+      await loadWorkspace(); await loadDatasets();
+    } catch (e) { message.error(e instanceof Error ? e.message : String(e)); }
+  }
+
+  async function batchUpdate() {
+    if (!selectedIds.length) return;
+    const payload: Record<string, unknown> = { image_ids: selectedIds };
+    if (batchScene.trim()) payload.scene = batchScene.trim();
+    if (batchTags.length) payload.tags = batchTags;
+    if (Object.keys(payload).length === 1) { message.warning("请至少设置场景或标签"); return; }
+    setBusy(true);
+    try {
+      const result = await request<{ updated: number }>(root + "/" + datasetId + "/images/batch-update", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
+      });
+      message.success("已更新 " + result.updated + " 张图片");
+      setBatchOpen(false); setSelectedIds([]); setBatchScene(""); setBatchTags([]);
+      await loadWorkspace();
+    } catch (e) { message.error(e instanceof Error ? e.message : String(e)); }
+    finally { setBusy(false); }
+  }
+
+  async function addTag(value: string) {
+    if (!value.trim() || !datasetId) return;
+    try {
+      const created = await request<TagDef>(root + "/" + datasetId + "/tags", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: value.trim(), category: "自定义", color: "blue" }),
+      });
+      setTagDefs((old) => old.some((item) => item.name === created.name) ? old : [...old, created]);
+      message.success("标签已创建");
+    } catch (e) { message.error(e instanceof Error ? e.message : String(e)); }
+  }
+
+  const uploadProps: UploadProps = {
+    multiple: true, accept: "image/jpeg,image/png,image/webp", fileList: files,
+    beforeUpload: (file) => { setFiles((old) => [...old, { uid: file.uid, name: file.name, status: "done", originFileObj: file }]); return false; },
+    onRemove: (file) => { setFiles((old) => old.filter((item) => item.uid !== file.uid)); return true; },
+  };
 
   return (
-    <Card title={dataset.name} extra={
-      <Button type="primary" icon={<UploadOutlined />} onClick={() => show(true)}>导入图片</Button>
-    }>
-      <Space direction="vertical" size="middle" style={{ width: "100%" }}>
-        {dataset.description && <Typography.Text type="secondary">{dataset.description}</Typography.Text>}
-        {info && (
-          <Card size="small" style={{ background: "#fafbfd" }}>
-            <Space wrap size="large">
-              <Typography.Text>样本总数：<Typography.Text strong>{info.count}</Typography.Text></Typography.Text>
-              <Typography.Text>场景分区：<Typography.Text strong>{info.partition_count}</Typography.Text></Typography.Text>
-              <Typography.Text>Lance 版本：<Typography.Text strong>{info.version}</Typography.Text></Typography.Text>
-            </Space>
-            <details style={{ marginTop: 8 }}>
-              <summary style={{ cursor: "pointer" }}>查看表结构与检索特征</summary>
-              <p>{info.table} · {info.feature_version}</p>
-              {Object.entries(info.fields).map(([k, v]) => <Tag key={k}>{k} · {v}</Tag>)}
-            </details>
-          </Card>
-        )}
-        {report && <Alert message={report} closable onClose={() => setReport("")} />}
-        <Space wrap>
-          <Select
-            style={{ width: 180 }} value={scene}
-            onChange={(value) => { setScene(value); setPage(0); }}
-            options={[{ value: "", label: "全部场景" }, ...Object.entries(info?.scenes || {}).map(([value, n]) => ({ value, label: value + " (" + n + ")" }))]}
-          />
-          <Input.Search
-            style={{ width: 300 }} placeholder="文件名、场景或描述" allowClear
-            value={keyword} onChange={(e) => setKeyword(e.target.value)}
-            enterButton={<SearchOutlined />}
-            onSearch={(value) => { setSubmittedKeyword(value); setPage(0); }}
-          />
-          <Button onClick={() => { setSubmittedKeyword(keyword); setPage(0); }}>搜索</Button>
-          <label style={{ display: "inline-flex", gap: 8, alignItems: "center" }}>
-            <Button onClick={() => document.getElementById("reference-image")?.click()}>
-              <SearchOutlined /> 选择参考图片
-            </Button>
-            <input
-              id="reference-image" type="file" accept={accept} hidden
-              onChange={(e) => { setReference(e.target.files?.[0]); setPage(0); }}
-            />
-          </label>
-        </Space>
-
-        {reference && (
-          <Card size="small" title="当前参考图片" extra={<Button size="small" onClick={clearReference}>清除参考图</Button>}>
-            <Space align="start" wrap>
-              {referenceUrl && <Image src={referenceUrl} width={180} height={130} style={{ objectFit: "contain", background: "#f3f5f8" }} />}
-              <Space direction="vertical" size={4}>
-                <Typography.Text strong>{reference.name}</Typography.Text>
-                <Typography.Text type="secondary">{(reference.size / 1024).toFixed(1)} KB · {reference.type || "图片文件"}</Typography.Text>
-                <Tag color="processing">正在按颜色与空间分布特征检索</Tag>
-                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                  综合评分 = 颜色特征与空间分布特征的加权距离换算值；不是语义相似度。
-                </Typography.Text>
-              </Space>
-            </Space>
-          </Card>
-        )}
-        {error && <Alert type="error" message={error} />}
-        <Spin spinning={loading}>
-          {!hits.length && !loading && !error && <Empty description={info?.count ? "没有匹配图片" : "导入第一批图片，按场景管理样本"} />}
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(220px,1fr))", gap: 16 }}>
-            {hits.slice(0, 24).map((hit, index) => {
-              const src = url + "/images/" + hit.id;
-              return (
-                <Card size="small" key={hit.id} cover={
-                  <Image src={src} alt={hit.filename} height={165}
-                    style={{ objectFit: "contain", background: "#f5f7fb" }}
-                    preview={{ src: src + "?original=true" }} />
-                }>
-                  <Space direction="vertical" size={4} style={{ width: "100%" }}>
-                    <Space align="center" wrap>
-                      {reference && <Tag color="blue">#{index + 1}</Tag>}
-                      <Typography.Text ellipsis style={{ maxWidth: 170 }} title={hit.filename}>{hit.filename}</Typography.Text>
-                    </Space>
-                    <Space wrap><Tag color="blue">{hit.scene}</Tag><Typography.Text type="secondary" style={{ fontSize: 12 }}>{hit.width} × {hit.height}</Typography.Text></Space>
-                    {hit.caption && <Typography.Text type="secondary">{hit.caption}</Typography.Text>}
-                    <Similarity hit={hit} />
-                  </Space>
-                </Card>
-              );
-            })}
+    <div style={{ display: "grid", gridTemplateColumns: "248px minmax(0,1fr) 320px", gap: 16, minHeight: 680 }}>
+      <Card size="small" styles={{ body: { padding: 14 } }}>
+        <Space direction="vertical" style={{ width: "100%" }} size="middle">
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <Typography.Text strong>数据资产</Typography.Text>
+            <Button size="small" type="text" icon={<PlusOutlined />} onClick={() => setCreateOpen(true)} />
           </div>
-        </Spin>
-        <Space>
-          <Button disabled={!page || loading} onClick={() => setPage((p) => p - 1)}>上一页</Button>
-          第 {page + 1} 页
-          <Button disabled={hits.length <= 24 || loading} onClick={() => setPage((p) => p + 1)}>下一页</Button>
+          <Input placeholder="搜索数据集" prefix={<SearchOutlined />} />
+          <div style={{ color: "#8c8c8c", fontSize: 12 }}>项目</div>
+          {[...new Set(datasets.map((item) => item.project))].map((project) => (
+            <div key={project}>
+              <Typography.Text strong style={{ fontSize: 13 }}>{project}</Typography.Text>
+              <div style={{ marginTop: 6, display: "grid", gap: 5 }}>
+                {datasets.filter((item) => item.project === project).map((item) => (
+                  <button key={item.id} onClick={() => { setDatasetId(item.id); setSelected(undefined); setSelectedIds([]); }}
+                    style={{ border: datasetId === item.id ? "1px solid #91caff" : "1px solid transparent", background: datasetId === item.id ? "#e6f4ff" : "transparent", borderRadius: 7, padding: "9px 10px", textAlign: "left", cursor: "pointer" }}>
+                    <div style={{ fontSize: 13, fontWeight: 600, color: "#262626" }}>{item.name}</div>
+                    <div style={{ fontSize: 11, color: "#8c8c8c", marginTop: 3 }}>{item.count ?? 0} 个样本 · {item.status || "可用"}</div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))}
+          <Button block icon={<PlusOutlined />} onClick={() => setCreateOpen(true)}>新建数据集</Button>
+          <div style={{ borderTop: "1px solid #f0f0f0", paddingTop: 12 }}>
+            <Typography.Text strong style={{ fontSize: 13 }}>场景筛选</Typography.Text>
+            <Select allowClear value={scene || undefined} onChange={(value) => setScene(value || "")} placeholder="全部场景" style={{ width: "100%", marginTop: 8 }} options={sceneOptions} />
+          </div>
+          <div>
+            <Typography.Text strong style={{ fontSize: 13 }}>标签筛选</Typography.Text>
+            <Select mode="multiple" allowClear value={tags} onChange={setTags} placeholder="全部标签" style={{ width: "100%", marginTop: 8 }} options={tagOptions} />
+          </div>
         </Space>
-      </Space>
-      <Modal title="批量导入图片" open={open} closable={!busy}
-        onCancel={() => { if (!busy) { show(false); pick([]); } }}
-        footer={null} destroyOnHidden>
-        <Form layout="vertical" onFinish={upload} disabled={busy}>
-          <Form.Item label="JPEG / PNG / WebP，每张最多 10 MB、2400 万像素">
-            <input disabled={busy} type="file" multiple accept={accept}
-              onChange={(e) => pick(Array.from(e.target.files || []))} />
-          </Form.Item>
-          {files.length > 0 && <Typography.Text type="secondary">已选择 {files.length} 张图片</Typography.Text>}
-          <Form.Item label="场景分区" name="scene" rules={[{ required: true, whitespace: true }]}>
-            <Input maxLength={80} placeholder="例如 pedestrian / traffic / night_road" />
-          </Form.Item>
-          <Form.Item label="本批图片描述" name="caption"><Input.TextArea maxLength={500} /></Form.Item>
-          <Button type="primary" htmlType="submit" loading={busy} disabled={!files.length}>导入 {files.length} 张</Button>
+      </Card>
+
+      <Card size="small" styles={{ body: { padding: 16 } }}>
+        <Space direction="vertical" style={{ width: "100%" }} size="middle">
+          <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+            <div>
+              <Typography.Title level={4} style={{ margin: 0 }}>{current?.name || "图片工作台"}</Typography.Title>
+              <Typography.Text type="secondary">{current?.description || "浏览、筛选、管理多模态图片样本"}</Typography.Text>
+            </div>
+            <Space wrap>
+              <Button icon={<UploadOutlined />} type="primary" onClick={() => setUploadOpen(true)} disabled={!current || current.status === "已归档"}>导入图片</Button>
+              <Button icon={<TagsOutlined />} disabled={!selectedIds.length} onClick={() => setBatchOpen(true)}>批量编辑 ({selectedIds.length})</Button>
+            </Space>
+          </div>
+          {info && (
+            <div style={{ display: "flex", gap: 22, flexWrap: "wrap", background: "#fafafa", borderRadius: 8, padding: 12 }}>
+              <span><Typography.Text type="secondary">样本 </Typography.Text><Typography.Text strong>{info.count}</Typography.Text></span>
+              <span><Typography.Text type="secondary">场景 </Typography.Text><Typography.Text strong>{info.partition_count}</Typography.Text></span>
+              <span><Typography.Text type="secondary">Lance 版本 </Typography.Text><Typography.Text strong>{info.version}</Typography.Text></span>
+              <span><Typography.Text type="secondary">数据表 </Typography.Text><Typography.Text code>{info.table}</Typography.Text></span>
+            </div>
+          )}
+          <Space wrap style={{ width: "100%" }}>
+            <Input.Search allowClear placeholder="搜索文件名、场景或描述" value={keyword} onChange={(event) => setKeyword(event.target.value)} style={{ width: 280 }} />
+            <Button icon={<FilterOutlined />} onClick={() => { setScene(""); setTags([]); setKeyword(""); setReference(undefined); }}>清除筛选</Button>
+            <Button onClick={() => setSelectedIds(selectedIds.length === images.length ? [] : images.map((item) => item.id))}>
+              {selectedIds.length === images.length && images.length ? "取消全选" : "全选当前结果"}
+            </Button>
+            {reference && <Button onClick={() => setReference(undefined)}>退出以图搜图</Button>}
+          </Space>
+          {reference && referenceUrl && (
+            <Alert type="info" showIcon message="以图搜图" description={<Space><Image src={referenceUrl} width={72} height={54} style={{ objectFit: "contain" }} /><span>{reference.name} · 当前使用颜色与空间分布特征排序，不代表语义相似度。</span></Space>} />
+          )}
+          {error && <Alert type="error" showIcon message={error} />}
+          <Spin spinning={loading}>
+            {!images.length && !loading ? <Empty description={info?.count ? "没有符合条件的图片" : "当前数据集暂无图片，请先导入样本"} /> : (
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill,minmax(165px,1fr))", gap: 12 }}>
+                {images.map((item) => (
+                  <div key={item.id} style={{ border: selected?.id === item.id ? "2px solid #1677ff" : "1px solid #f0f0f0", borderRadius: 9, overflow: "hidden", background: "#fff" }}>
+                    <div style={{ position: "relative", background: "#f5f7fa", cursor: "pointer" }}>
+                      <Image src={root + "/" + datasetId + "/images/" + item.id} alt={item.filename} width="100%" height={132} style={{ objectFit: "contain" }} preview />
+                      <Checkbox checked={selectedIds.includes(item.id)} onChange={(event) => setSelectedIds((old) => event.target.checked ? [...old, item.id] : old.filter((id) => id !== item.id))}
+                        style={{ position: "absolute", top: 8, left: 8, background: "#fff", padding: 3, borderRadius: 4 }} />
+                    </div>
+                    <div onClick={() => setSelected(item)} style={{ padding: 9, cursor: "pointer" }}>
+                      <Typography.Text strong ellipsis style={{ display: "block", fontSize: 12 }} title={item.filename}>{item.filename}</Typography.Text>
+                      <Tag color="blue" style={{ marginTop: 6 }}>{item.scene}</Tag>
+                      <div style={{ minHeight: 23, marginTop: 3 }}>{(item.tags || []).slice(0, 3).map((tag) => <Tag key={tag}>{tag}</Tag>)}</div>
+                      {item.similarity !== undefined && <Typography.Text type="secondary" style={{ fontSize: 11 }}>相似度 {item.similarity.toFixed(1)}%</Typography.Text>}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </Spin>
+        </Space>
+      </Card>
+
+      <Card size="small" styles={{ body: { padding: 14 } }}>
+        {!selected ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="选择一张图片查看详情" /> : (
+          <Space direction="vertical" style={{ width: "100%" }} size="middle">
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <Typography.Text strong>样本详情</Typography.Text>
+              <Popconfirm title="确定删除这张图片？" description="删除后将从当前数据集中移除。" onConfirm={() => void deleteImage(selected)}>
+                <Button danger type="text" size="small" icon={<DeleteOutlined />} />
+              </Popconfirm>
+            </div>
+            <Image src={root + "/" + datasetId + "/images/" + selected.id + "?original=true"} width="100%" style={{ maxHeight: 220, objectFit: "contain", background: "#f5f7fa", borderRadius: 8 }} />
+            <Typography.Text strong ellipsis title={selected.filename}>{selected.filename}</Typography.Text>
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>{selected.width} × {selected.height} · {selected.id.slice(0, 12)}</Typography.Text>
+            <Form layout="vertical" size="small">
+              <Form.Item label="场景">
+                <Input value={editScene} onChange={(event) => setEditScene(event.target.value)} />
+              </Form.Item>
+              <Form.Item label="标签">
+                <Select mode="tags" value={editTags} onChange={setEditTags} options={tagOptions} placeholder="选择或输入标签" />
+              </Form.Item>
+              <Form.Item label="内容描述">
+                <Input.TextArea rows={4} value={editCaption} onChange={(event) => setEditCaption(event.target.value)} />
+              </Form.Item>
+              <Button type="primary" block loading={busy} onClick={() => void saveImage()} icon={<EditOutlined />}>保存图片信息</Button>
+            </Form>
+          </Space>
+        )}
+      </Card>
+
+      <Modal title="新建数据集" open={createOpen} onCancel={() => setCreateOpen(false)} footer={null} destroyOnHidden>
+        <Form layout="vertical" onFinish={createDataset}>
+          <Form.Item name="project" label="项目名称" rules={[{ required: true, whitespace: true }]}><Input placeholder="例如 traffic-demo" /></Form.Item>
+          <Form.Item name="name" label="数据集名称" rules={[{ required: true, whitespace: true }]}><Input /></Form.Item>
+          <Form.Item name="description" label="描述"><Input.TextArea /></Form.Item>
+          <Button type="primary" htmlType="submit" loading={busy}>创建</Button>
         </Form>
       </Modal>
-    </Card>
+
+      <Modal title="批量编辑图片" open={batchOpen} onCancel={() => setBatchOpen(false)} onOk={() => void batchUpdate()} confirmLoading={busy}>
+        <Typography.Paragraph type="secondary">对已选中的 {selectedIds.length} 张图片统一设置场景或标签。</Typography.Paragraph>
+        <Form layout="vertical">
+          <Form.Item label="统一场景"><Input value={batchScene} onChange={(event) => setBatchScene(event.target.value)} placeholder="留空表示不修改" /></Form.Item>
+          <Form.Item label="统一标签"><Select mode="tags" value={batchTags} onChange={setBatchTags} options={tagOptions} placeholder="留空表示不修改" /></Form.Item>
+        </Form>
+      </Modal>
+
+      <Modal title="批量导入图片" open={uploadOpen} onCancel={() => setUploadOpen(false)} onOk={() => void uploadImages()} confirmLoading={busy} okText="开始导入" width={620}>
+        <Space direction="vertical" style={{ width: "100%" }} size="middle">
+          <Upload.Dragger {...uploadProps} listType="picture" style={{ padding: 12 }}>
+            <p className="ant-upload-drag-icon"><UploadOutlined /></p>
+            <p className="ant-upload-text">点击或拖拽图片到此处</p>
+            <p className="ant-upload-hint">支持 JPEG、PNG、WebP；可多选上传</p>
+          </Upload.Dragger>
+          <Form layout="vertical">
+            <Form.Item label="默认场景" required><Input value={uploadScene} onChange={(event) => setUploadScene(event.target.value)} placeholder="例如 pedestrian / night_road" /></Form.Item>
+            <Form.Item label="批量标签"><Select mode="tags" value={uploadTags} onChange={setUploadTags} options={tagOptions} placeholder="选择或输入多个标签" /></Form.Item>
+            <Form.Item label="批量描述"><Input.TextArea rows={2} value={uploadCaption} onChange={(event) => setUploadCaption(event.target.value)} /></Form.Item>
+          </Form>
+          <Typography.Text type="secondary">当前批次共 {files.length} 张图片；导入后可在右侧详情中逐张调整。</Typography.Text>
+        </Space>
+      </Modal>
+    </div>
   );
 }
