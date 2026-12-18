@@ -107,6 +107,7 @@ def catalog():
             """CREATE TABLE IF NOT EXISTS semantic_indexes(
             dataset_id TEXT PRIMARY KEY, model TEXT NOT NULL, dimension INTEGER NOT NULL,
             table_name TEXT NOT NULL, indexed_count INTEGER NOT NULL DEFAULT 0,
+            is_stale INTEGER NOT NULL DEFAULT 0,
             updated_at TEXT DEFAULT CURRENT_TIMESTAMP)"""
         )
         stat_columns = {row["name"] for row in db.execute("PRAGMA table_info(dataset_stats)")}
