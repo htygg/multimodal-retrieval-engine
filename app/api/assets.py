@@ -656,8 +656,6 @@ def rebuild_dataset_semantic_index(
     previous = db.execute(
         "SELECT table_name FROM semantic_indexes WHERE dataset_id=?", (dataset_id,)
     ).fetchone()
-    if previous and previous["table_name"] != table_name:
-        storage().drop_table(previous["table_name"], ignore_missing=True)
     db.execute(
         """INSERT INTO semantic_indexes(dataset_id,model,dimension,table_name,indexed_count,is_stale)
         VALUES(?,?,?,?,?,?) ON CONFLICT(dataset_id) DO UPDATE SET
@@ -666,6 +664,8 @@ def rebuild_dataset_semantic_index(
         (dataset_id, provider.model, provider.dimension, table_name, indexed, int(is_stale)),
     )
     db.commit()
+    if previous and previous["table_name"] != table_name:
+        storage().drop_table(previous["table_name"], ignore_missing=True)
     return {
         "dataset_id": dataset_id,
         "model": provider.model,
