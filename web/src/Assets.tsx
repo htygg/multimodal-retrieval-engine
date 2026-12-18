@@ -8,6 +8,7 @@ import {
   PlusOutlined, SearchOutlined, TagsOutlined, UploadOutlined,
 } from "@ant-design/icons";
 import type { UploadFile, UploadProps } from "antd";
+import DatasetDetailDrawer from "./DatasetDetailDrawer";
 
 type Dataset = { id: string; project: string; name: string; description: string; owner?: string; count?: number; status?: string };
 type Info = { scenes: Record<string, number>; count: number; partition_count: number; version: number; table: string; feature_version: string; fields: Record<string, string> };
@@ -45,6 +46,8 @@ export default function Assets() {
   const [error, setError] = useState("");
   const [uploadOpen, setUploadOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
+  const [datasetDetailOpen, setDatasetDetailOpen] = useState(false);
+  const [datasetKeyword, setDatasetKeyword] = useState("");
   const [files, setFiles] = useState<UploadFile[]>([]);
   const [uploadScene, setUploadScene] = useState("");
   const [uploadTags, setUploadTags] = useState<string[]>([]);
@@ -57,6 +60,7 @@ export default function Assets() {
   const [batchScene, setBatchScene] = useState("");
   const [batchTags, setBatchTags] = useState<string[]>([]);
   const current = datasets.find((item) => item.id === datasetId);
+  const visibleDatasets = datasets.filter((item) => [item.name, item.project].some((value) => value.toLowerCase().includes(datasetKeyword.toLowerCase())));
 
   async function loadDatasets() {
     const rows = await request<Dataset[]>(root);
@@ -215,20 +219,20 @@ export default function Assets() {
   };
 
   return (
-    <div style={{ display: "grid", gridTemplateColumns: "248px minmax(0,1fr) 320px", gap: 16, minHeight: 680 }}>
-      <Card size="small" styles={{ body: { padding: 14 } }}>
+    <div className="image-workbench-grid">
+      <Card size="small" className="workbench-panel dataset-nav-panel" styles={{ body: { padding: 14 } }}>
         <Space direction="vertical" style={{ width: "100%" }} size="middle">
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
             <Typography.Text strong>数据资产</Typography.Text>
             <Button size="small" type="text" icon={<PlusOutlined />} onClick={() => setCreateOpen(true)} />
           </div>
-          <Input placeholder="搜索数据集" prefix={<SearchOutlined />} />
+          <Input placeholder="搜索数据集" prefix={<SearchOutlined />} value={datasetKeyword} onChange={(event) => setDatasetKeyword(event.target.value)} />
           <div style={{ color: "#8c8c8c", fontSize: 12 }}>项目</div>
-          {[...new Set(datasets.map((item) => item.project))].map((project) => (
+          {[...new Set(visibleDatasets.map((item) => item.project))].map((project) => (
             <div key={project}>
               <Typography.Text strong style={{ fontSize: 13 }}>{project}</Typography.Text>
               <div style={{ marginTop: 6, display: "grid", gap: 5 }}>
-                {datasets.filter((item) => item.project === project).map((item) => (
+                {visibleDatasets.filter((item) => item.project === project).map((item) => (
                   <button key={item.id} onClick={() => { setDatasetId(item.id); setSelected(undefined); setSelectedIds([]); }}
                     style={{ border: datasetId === item.id ? "1px solid #91caff" : "1px solid transparent", background: datasetId === item.id ? "#e6f4ff" : "transparent", borderRadius: 7, padding: "9px 10px", textAlign: "left", cursor: "pointer" }}>
                     <div style={{ fontSize: 13, fontWeight: 600, color: "#262626" }}>{item.name}</div>
@@ -239,18 +243,11 @@ export default function Assets() {
             </div>
           ))}
           <Button block icon={<PlusOutlined />} onClick={() => setCreateOpen(true)}>新建数据集</Button>
-          <div style={{ borderTop: "1px solid #f0f0f0", paddingTop: 12 }}>
-            <Typography.Text strong style={{ fontSize: 13 }}>场景筛选</Typography.Text>
-            <Select allowClear value={scene || undefined} onChange={(value) => setScene(value || "")} placeholder="全部场景" style={{ width: "100%", marginTop: 8 }} options={sceneOptions} />
-          </div>
-          <div>
-            <Typography.Text strong style={{ fontSize: 13 }}>标签筛选</Typography.Text>
-            <Select mode="multiple" allowClear value={tags} onChange={setTags} placeholder="全部标签" style={{ width: "100%", marginTop: 8 }} options={tagOptions} />
-          </div>
+
         </Space>
       </Card>
 
-      <Card size="small" styles={{ body: { padding: 16 } }}>
+      <Card size="small" className="workbench-panel image-results-panel" styles={{ body: { padding: 18 } }}>
         <Space direction="vertical" style={{ width: "100%" }} size="middle">
           <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
             <div>
@@ -258,6 +255,7 @@ export default function Assets() {
               <Typography.Text type="secondary">{current?.description || "浏览、筛选、管理多模态图片样本"}</Typography.Text>
             </div>
             <Space wrap>
+              <Button onClick={() => setDatasetDetailOpen(true)} disabled={!current}>数据集详情 / 表结构</Button>
               <Button icon={<UploadOutlined />} type="primary" onClick={() => setUploadOpen(true)} disabled={!current || current.status === "已归档"}>导入图片</Button>
               <Button icon={<TagsOutlined />} disabled={!selectedIds.length} onClick={() => setBatchOpen(true)}>批量编辑 ({selectedIds.length})</Button>
               <Popconfirm title="批量删除选中图片？" description={"将删除 " + selectedIds.length + " 张图片，且无法撤销。"} okText="确认删除" okButtonProps={{ danger: true }} onConfirm={() => void batchDelete()}>
@@ -274,7 +272,7 @@ export default function Assets() {
             </div>
           )}
           <Space wrap style={{ width: "100%" }}>
-            <Input.Search allowClear placeholder="搜索文件名、场景或描述" value={keyword} onChange={(event) => setKeyword(event.target.value)} style={{ width: 280 }} />
+            <Input.Search allowClear placeholder="搜索文件名、场景或描述" value={keyword} onChange={(event) => setKeyword(event.target.value)} style={{ width: "min(420px, 100%)" }} />
             <Button icon={<SearchOutlined />} onClick={() => document.getElementById("image-reference")?.click()}>以图搜图</Button>
             <input id="image-reference" type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(event) => setReference(event.target.files?.[0])} />
             <Button icon={<FilterOutlined />} onClick={() => { setScene(""); setTags([]); setKeyword(""); setReference(undefined); }}>清除筛选</Button>
@@ -314,7 +312,20 @@ export default function Assets() {
         </Space>
       </Card>
 
-      <Card size="small" styles={{ body: { padding: 14 } }}>
+      <Card size="small" className="workbench-panel sample-inspector-panel" styles={{ body: { padding: 14 } }}>
+        <div className="workbench-filters">
+          <Typography.Text strong>筛选条件</Typography.Text>
+          <Form layout="vertical" size="small">
+            <Form.Item label="场景">
+              <Select allowClear showSearch optionFilterProp="label" value={scene || undefined} onChange={(value) => setScene(value || "")} placeholder="全部场景" options={sceneOptions} />
+            </Form.Item>
+            <Form.Item label="标签">
+              <Select mode="multiple" allowClear showSearch optionFilterProp="label" value={tags} onChange={setTags} placeholder="全部标签" options={tagOptions} />
+            </Form.Item>
+            <Button block onClick={() => { setScene(""); setTags([]); }}>清除筛选</Button>
+          </Form>
+        </div>
+        <div className="sample-inspector-content">
         {!selected ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="选择一张图片查看详情" /> : (
           <Space direction="vertical" style={{ width: "100%" }} size="middle">
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
@@ -340,7 +351,10 @@ export default function Assets() {
             </Form>
           </Space>
         )}
+        </div>
       </Card>
+
+      <DatasetDetailDrawer dataset={current} open={datasetDetailOpen} onClose={() => setDatasetDetailOpen(false)} />
 
       <Modal title="新建数据集" open={createOpen} onCancel={() => setCreateOpen(false)} footer={null} destroyOnHidden>
         <Form layout="vertical" onFinish={createDataset}>
