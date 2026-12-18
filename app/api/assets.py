@@ -608,6 +608,7 @@ def rebuild_dataset_semantic_index(
 
     source_columns = ["id", "filename", "scene", "tags", "caption", "width", "height", "original"]
     total_count = images.count_rows()
+    source_version = images.version
 
     def semantic_batches():
         for start in range(0, total_count, batch_size):
@@ -651,6 +652,7 @@ def rebuild_dataset_semantic_index(
     except Exception as exc:
         raise HTTPException(500, f"语义索引写入失败：{exc}") from exc
 
+    is_stale = images.version != source_version
     previous = db.execute(
         "SELECT table_name FROM semantic_indexes WHERE dataset_id=?", (dataset_id,)
     ).fetchone()
@@ -658,10 +660,10 @@ def rebuild_dataset_semantic_index(
         storage().drop_table(previous["table_name"], ignore_missing=True)
     db.execute(
         """INSERT INTO semantic_indexes(dataset_id,model,dimension,table_name,indexed_count,is_stale)
-        VALUES(?,?,?,?,?,0) ON CONFLICT(dataset_id) DO UPDATE SET
+        VALUES(?,?,?,?,?,?) ON CONFLICT(dataset_id) DO UPDATE SET
         model=excluded.model, dimension=excluded.dimension, table_name=excluded.table_name,
-        indexed_count=excluded.indexed_count, is_stale=0, updated_at=CURRENT_TIMESTAMP""",
-        (dataset_id, provider.model, provider.dimension, table_name, indexed),
+        indexed_count=excluded.indexed_count, is_stale=excluded.is_stale, updated_at=CURRENT_TIMESTAMP""",
+        (dataset_id, provider.model, provider.dimension, table_name, indexed, int(is_stale)),
     )
     db.commit()
     return {
@@ -669,7 +671,7 @@ def rebuild_dataset_semantic_index(
         "model": provider.model,
         "dimension": provider.dimension,
         "indexed_count": indexed,
-        "status": "ready",
+        "status": "stale" if is_stale else "ready",
     }
 
 @router.post("/{dataset_id}/search")
