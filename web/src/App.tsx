@@ -5,7 +5,7 @@ import {
   MenuFoldOutlined, MenuUnfoldOutlined,
   SearchOutlined, SettingOutlined, ShieldCheckOutlined, TeamOutlined,
   PlusOutlined, MoreOutlined, EditOutlined,
-  MountainOutlined, FileImageOutlined, AudioOutlined, VideoCameraOutlined,
+  EnvironmentOutlined, FileImageOutlined, AudioOutlined, VideoCameraOutlined,
   TableOutlined, FilterOutlined, DownloadOutlined,
 } from '@ant-design/icons'
 import {
@@ -36,7 +36,7 @@ const tables = [
   { key:'5', name:'asset_relations', desc:'媒体资产关联关系', rows:'18.4 万', modality:'关系', schema:'V1.0', storage:'8.6 GB' },
 ]
 const templateData = [
-  { key:'outdoor', name:'户外旅行数据模板', scene:'户外旅行', desc:'适用于旅行图片、视频、游记及地点素材。', modalities:['图片','视频','文本'], fields:7, scope:'项目模板', icon:<MountainOutlined /> },
+  { key:'outdoor', name:'户外旅行数据模板', scene:'户外旅行', desc:'适用于旅行图片、视频、游记及地点素材。', modalities:['图片','视频','文本'], fields:7, scope:'项目模板', icon:<EnvironmentOutlined /> },
   { key:'traffic', name:'交通视频数据模板', scene:'交通视频分析', desc:'适用于道路监控、车辆事件及视频片段。', modalities:['视频','图片'], fields:8, scope:'行业模板', icon:<VideoCameraOutlined /> },
   { key:'industrial', name:'工业音频数据模板', scene:'工业音频质检', desc:'适用于设备声音、音频质检及语音转写。', modalities:['音频','文本'], fields:6, scope:'行业模板', icon:<AudioOutlined /> },
   { key:'generic', name:'通用多模态模板', scene:'通用', desc:'只包含平台公共字段，可按需扩展业务字段。', modalities:['图片','视频','音频','文本'], fields:4, scope:'系统模板', icon:<FileImageOutlined /> },
