@@ -614,7 +614,10 @@ def batch_update_images(
             images.update(where="id = '" + image_id + "'", values=changes)
             updated += 1
     for tag in changes.get("tags", []):
-        db.execute("INSERT OR IGNORE INTO dataset_tags(dataset_id,name) VALUES(?,?)", (dataset_id, tag))
+        db.execute(
+            "INSERT OR IGNORE INTO dataset_tags(dataset_id,name) VALUES(?,?)",
+            (dataset_id, tag),
+        )
     _refresh_stats(images, dataset_id, db)
     return {"updated": updated}
 
