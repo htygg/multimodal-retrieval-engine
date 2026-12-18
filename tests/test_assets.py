@@ -1,4 +1,5 @@
 from io import BytesIO
+import sqlite3
 
 from fastapi.testclient import TestClient
 from PIL import Image
@@ -74,3 +75,38 @@ def test_assets(tmp_path, monkeypatch):
     with TestClient(create_app()) as c:
         assert len(c.get(url).json()) == 2
         assert len(c.post(path + "/search?offset=1").json()) == 1
+
+
+
+def test_catalog_stats_schema_migration(tmp_path, monkeypatch):
+    monkeypatch.setattr(get_settings(), "asset_root", str(tmp_path))
+    # Simulate a catalog created by the previous release, before scene_counts_json.
+    with sqlite3.connect(tmp_path / "catalog.sqlite") as db:
+        db.execute(
+            """CREATE TABLE datasets(
+            id TEXT PRIMARY KEY, project TEXT, name TEXT, description TEXT,
+            created TEXT DEFAULT CURRENT_TIMESTAMP, UNIQUE(project,name))"""
+        )
+        db.execute(
+            """CREATE TABLE dataset_stats(
+            dataset_id TEXT PRIMARY KEY, record_count INTEGER NOT NULL,
+            storage_bytes INTEGER NOT NULL, updated_at TEXT DEFAULT CURRENT_TIMESTAMP)"""
+        )
+
+    with TestClient(create_app()) as client:
+        created = client.post(
+            "/api/v1/datasets", json={"project": "legacy", "name": "migrated"}
+        )
+        assert created.status_code == 201, created.text
+        dataset_id = created.json()["id"]
+        uploaded = client.post(
+            f"/api/v1/datasets/{dataset_id}/images",
+            files=picture("purple"),
+            data={"scene": "legacy-scene"},
+        )
+        assert uploaded.status_code == 200, uploaded.text
+        overview = client.get("/api/v1/datasets/overview")
+        assert overview.status_code == 200, overview.text
+        assert overview.json()["record_count"] == 1
+        row = client.get("/api/v1/datasets").json()[0]
+        assert row["partition_count"] == 1
