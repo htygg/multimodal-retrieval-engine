@@ -606,21 +606,27 @@ def rebuild_dataset_semantic_index(
             "SEMANTIC_EMBEDDING_API_KEY 等环境变量。",
         )
 
-    source_rows = images.search().select(
-        ["id", "filename", "scene", "tags", "caption", "width", "height", "original"]
-    ).limit(None).to_list()
-    semantic_rows = []
-    try:
-        for start in range(0, len(source_rows), batch_size):
-            batch = source_rows[start : start + batch_size]
-            payload = [_embedding_image(row["original"]) for row in batch]
+    source_columns = ["id", "filename", "scene", "tags", "caption", "width", "height", "original"]
+    total_count = images.count_rows()
+
+    def semantic_batches():
+        for start in range(0, total_count, batch_size):
+            source_rows = (
+                images.search()
+                .select(source_columns)
+                .offset(start)
+                .limit(batch_size)
+                .to_list()
+            )
+            payload = [_embedding_image(row["original"]) for row in source_rows]
             vectors = provider.embed_images(payload)
-            if len(vectors) != len(batch):
+            if len(vectors) != len(source_rows):
                 raise EmbeddingProviderError("Embedding 返回向量数量与图片数量不一致")
-            for source, vector in zip(batch, vectors, strict=True):
+            batch_rows = []
+            for source, vector in zip(source_rows, vectors, strict=True):
                 if len(vector) != provider.dimension:
                     raise EmbeddingProviderError("Embedding 向量维度与配置不一致")
-                semantic_rows.append({
+                batch_rows.append({
                     "id": source["id"],
                     "vector": vector,
                     "filename": source["filename"] or "",
@@ -630,8 +636,7 @@ def rebuild_dataset_semantic_index(
                     "width": source["width"],
                     "height": source["height"],
                 })
-    except EmbeddingProviderError as exc:
-        raise HTTPException(502, f"语义向量生成失败：{exc}") from exc
+            yield batch_rows
 
     table_name = semantic_table_name(dataset_id, provider.model, provider.dimension)
     try:
@@ -639,11 +644,18 @@ def rebuild_dataset_semantic_index(
             str(Path(get_settings().asset_root) / "images"),
             table_name,
             provider.dimension,
-            semantic_rows,
+            semantic_batches(),
         )
+    except EmbeddingProviderError as exc:
+        raise HTTPException(502, f"语义向量生成失败：{exc}") from exc
     except Exception as exc:
         raise HTTPException(500, f"语义索引写入失败：{exc}") from exc
 
+    previous = db.execute(
+        "SELECT table_name FROM semantic_indexes WHERE dataset_id=?", (dataset_id,)
+    ).fetchone()
+    if previous and previous["table_name"] != table_name:
+        storage().drop_table(previous["table_name"], ignore_missing=True)
     db.execute(
         """INSERT INTO semantic_indexes(dataset_id,model,dimension,table_name,indexed_count,is_stale)
         VALUES(?,?,?,?,?,0) ON CONFLICT(dataset_id) DO UPDATE SET
@@ -659,7 +671,6 @@ def rebuild_dataset_semantic_index(
         "indexed_count": indexed,
         "status": "ready",
     }
-
 
 @router.post("/{dataset_id}/search")
 def search(
