@@ -226,3 +226,4 @@ def test_v2_lance_table_migrates_to_tags_schema(tmp_path, monkeypatch):
         assert results[0]["filename"] == "legacy.png"
         assert results[0]["tags"] == []
         assert "tags" in detail.json()["fields"]
+        assert "images_v2_" + dataset_id not in store.table_names()
