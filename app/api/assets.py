@@ -16,6 +16,8 @@ from PIL import Image, ImageOps
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.config import get_settings
+from app.services.embeddings import EmbeddingProviderError, get_embedding_provider
+from app.storage.semantic_store import rebuild_semantic_table, semantic_table_name
 
 router = APIRouter(prefix="/datasets", tags=["Image datasets"])
 write_lock = Lock()
@@ -99,6 +101,12 @@ def catalog():
             """CREATE TABLE IF NOT EXISTS dataset_stats(
             dataset_id TEXT PRIMARY KEY, record_count INTEGER NOT NULL,
             storage_bytes INTEGER NOT NULL, scene_counts_json TEXT NOT NULL DEFAULT '{}',
+            updated_at TEXT DEFAULT CURRENT_TIMESTAMP)"""
+        )
+        db.execute(
+            """CREATE TABLE IF NOT EXISTS semantic_indexes(
+            dataset_id TEXT PRIMARY KEY, model TEXT NOT NULL, dimension INTEGER NOT NULL,
+            table_name TEXT NOT NULL, indexed_count INTEGER NOT NULL DEFAULT 0,
             updated_at TEXT DEFAULT CURRENT_TIMESTAMP)"""
         )
         stat_columns = {row["name"] for row in db.execute("PRAGMA table_info(dataset_stats)")}
@@ -330,6 +338,12 @@ def delete_dataset(dataset_id: str, db=Depends(catalog)):
     store = storage()
     for candidate in (table_name, "images_v2_" + dataset_id, LEGACY_PREFIX + dataset_id):
         store.drop_table(candidate, ignore_missing=True)
+    semantic = db.execute(
+        "SELECT table_name FROM semantic_indexes WHERE dataset_id=?", (dataset_id,)
+    ).fetchone()
+    if semantic:
+        store.drop_table(semantic["table_name"], ignore_missing=True)
+    db.execute("DELETE FROM semantic_indexes WHERE dataset_id=?", (dataset_id,))
     db.execute("DELETE FROM dataset_tags WHERE dataset_id=?", (dataset_id,))
     db.execute("DELETE FROM dataset_stats WHERE dataset_id=?", (dataset_id,))
     db.execute("DELETE FROM datasets WHERE id=?", (dataset_id,))
@@ -514,16 +528,177 @@ def detail(dataset_id: str, images=Depends(table), db=Depends(catalog)):
     }
 
 
+def _image_mime(raw: bytes) -> str:
+    try:
+        with Image.open(BytesIO(raw)) as image:
+            return Image.MIME.get(image.format or "", "image/jpeg")
+    except OSError:
+        return "image/jpeg"
+
+
+@router.get("/{dataset_id}/semantic-index")
+def semantic_index_status(
+    dataset_id: str, images=Depends(table), db=Depends(catalog)
+):
+    provider = get_embedding_provider()
+    row = db.execute(
+        "SELECT model,dimension,table_name,indexed_count,updated_at "
+        "FROM semantic_indexes WHERE dataset_id=?",
+        (dataset_id,),
+    ).fetchone()
+    return {
+        "enabled": provider is not None,
+        "configured": provider is not None,
+        "model": row["model"] if row else (provider.model if provider else None),
+        "dimension": row["dimension"] if row else (provider.dimension if provider else None),
+        "indexed_count": row["indexed_count"] if row else 0,
+        "total_count": images.count_rows(),
+        "updated_at": row["updated_at"] if row else None,
+        "ready": bool(row and row["indexed_count"] == images.count_rows()),
+        "needs_rebuild": bool(
+            row and provider and (
+                row["model"] != provider.model or row["dimension"] != provider.dimension
+            )
+        ),
+    }
+
+
+@router.post("/{dataset_id}/semantic-index/rebuild")
+def rebuild_dataset_semantic_index(
+    dataset_id: str,
+    batch_size: int = Query(5, ge=1, le=5),
+    images=Depends(table),
+    db=Depends(catalog),
+):
+    ensure_writable(dataset_id, db)
+    provider = get_embedding_provider()
+    if provider is None:
+        raise HTTPException(
+            503,
+            "语义 Embedding Provider 未配置。请配置 SEMANTIC_EMBEDDING_ENABLED、"
+            "SEMANTIC_EMBEDDING_API_KEY 等环境变量。",
+        )
+
+    source_rows = images.search().select(
+        ["id", "filename", "scene", "tags", "caption", "width", "height", "original"]
+    ).limit(None).to_list()
+    semantic_rows = []
+    try:
+        for start in range(0, len(source_rows), batch_size):
+            batch = source_rows[start : start + batch_size]
+            payload = [
+                (row["original"], _image_mime(row["original"]))
+                for row in batch
+            ]
+            vectors = provider.embed_images(payload)
+            if len(vectors) != len(batch):
+                raise EmbeddingProviderError("Embedding 返回向量数量与图片数量不一致")
+            for source, vector in zip(batch, vectors, strict=True):
+                if len(vector) != provider.dimension:
+                    raise EmbeddingProviderError("Embedding 向量维度与配置不一致")
+                semantic_rows.append({
+                    "id": source["id"],
+                    "vector": vector,
+                    "filename": source["filename"] or "",
+                    "scene": source["scene"] or "",
+                    "tags": source["tags"] or [],
+                    "caption": source["caption"] or "",
+                    "width": source["width"],
+                    "height": source["height"],
+                })
+    except EmbeddingProviderError as exc:
+        raise HTTPException(502, f"语义向量生成失败：{exc}") from exc
+
+    table_name = semantic_table_name(dataset_id, provider.model, provider.dimension)
+    try:
+        indexed = rebuild_semantic_table(
+            str(Path(get_settings().asset_root) / "images"),
+            table_name,
+            provider.dimension,
+            semantic_rows,
+        )
+    except Exception as exc:
+        raise HTTPException(500, f"语义索引写入失败：{exc}") from exc
+
+    db.execute(
+        """INSERT INTO semantic_indexes(dataset_id,model,dimension,table_name,indexed_count)
+        VALUES(?,?,?,?,?) ON CONFLICT(dataset_id) DO UPDATE SET
+        model=excluded.model, dimension=excluded.dimension, table_name=excluded.table_name,
+        indexed_count=excluded.indexed_count, updated_at=CURRENT_TIMESTAMP""",
+        (dataset_id, provider.model, provider.dimension, table_name, indexed),
+    )
+    db.commit()
+    return {
+        "dataset_id": dataset_id,
+        "model": provider.model,
+        "dimension": provider.dimension,
+        "indexed_count": indexed,
+        "status": "ready",
+    }
+
+
 @router.post("/{dataset_id}/search")
 def search(
     file: UploadFile | None = None,
     q: str = Form("", max_length=100),
     scene: str = Form("", max_length=80),
     tags: str = Form("", max_length=1000),
+    mode: str = Form("legacy", pattern="^(legacy|semantic)$"),
     offset: int = Query(0, ge=0),
     limit: int = Query(24, ge=1, le=100),
+    dataset_id: str = "",
     images=Depends(table),
+    db=Depends(catalog),
 ):
+    if mode == "semantic":
+        provider = get_embedding_provider()
+        if provider is None:
+            raise HTTPException(503, "语义检索未配置 Embedding Provider")
+        if not file and not q.strip():
+            raise HTTPException(422, "语义检索需要输入文字或上传参考图片")
+        index = db.execute(
+            "SELECT model,dimension,table_name,indexed_count FROM semantic_indexes "
+            "WHERE dataset_id=?",
+            (dataset_id or images.name.removeprefix(TABLE_PREFIX),),
+        ).fetchone()
+        if index is None or index["indexed_count"] == 0:
+            raise HTTPException(409, "当前数据集尚未构建语义索引，请先构建语义索引")
+        if index["model"] != provider.model or index["dimension"] != provider.dimension:
+            raise HTTPException(409, "当前 Embedding 模型配置与索引不一致，请重新构建语义索引")
+        try:
+            if file:
+                raw, _, _ = decode(file)
+                query_vector = provider.embed_images([(raw, file.content_type or _image_mime(raw))])[0]
+            else:
+                query_vector = provider.embed_text(q.strip())
+        except (EmbeddingProviderError, ValueError) as exc:
+            raise HTTPException(502, f"语义查询向量生成失败：{exc}") from exc
+
+        semantic_table = storage().open_table(index["table_name"])
+        filters = []
+        if scene:
+            filters.append("scene = '" + scene.replace("'", "''") + "'")
+        if tags.strip():
+            for tag in [value.strip() for value in tags.split(",") if value.strip()][:10]:
+                filters.append("array_has(tags, '" + tag.replace("'", "''") + "')")
+        query = semantic_table.search(query_vector)
+        if filters:
+            query = query.where(" AND ".join(filters))
+        rows = query.offset(offset).limit(limit).to_list()
+        results = []
+        for row in rows:
+            distance = float(row.get("_distance", 0.0))
+            results.append({
+                key: row.get(key)
+                for key in ["id", "filename", "scene", "tags", "caption", "width", "height"]
+            } | {
+                "tags": row.get("tags") or [],
+                "semantic_distance": round(distance, 6),
+                "semantic_score": round(1.0 / (1.0 + max(distance, 0.0)), 6),
+                "retrieval_mode": "semantic",
+            })
+        return results
+
     reference_vector = decode(file)[2] if file else None
     if reference_vector:
         query = images.search(reference_vector).select(columns + ["vector"])
@@ -561,7 +736,6 @@ def search(
             item["distance"] = round(_distance(reference_vector, row["vector"]), 5)
         results.append(item)
     return results
-
 
 @router.patch("/{dataset_id}/images/{key}")
 def update_image(
