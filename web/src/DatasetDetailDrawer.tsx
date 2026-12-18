@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import {
-  Alert, Button, Descriptions, Drawer, Empty, Space, Spin, Statistic, Table, Tabs, Tag, Typography,
+  Alert, Descriptions, Drawer, Empty, Spin, Statistic, Table, Tabs, Tag, Typography,
 } from "antd";
 import type { ColumnsType } from "antd/es/table";
 
@@ -58,11 +58,11 @@ export default function DatasetDetailDrawer({
     return () => { active = false; };
   }, [open, dataset?.id]);
 
-  const fieldRows = Object.entries(detail?.fields || {}).map(([field, type]) => ({ field, type }));
-  const fieldColumns: ColumnsType<{field:string;type:string}> = [
+  const fieldRows = Object.entries(detail?.fields || {}).map(([field, type]) => ({ field, type, kind: ["id", "filename", "width", "height", "thumbnail", "original"].includes(field) ? "系统字段" : field === "vector" ? "检索特征" : "样本元数据" }));
+  const fieldColumns: ColumnsType<{field:string;type:string;kind:string}> = [
     { title: "字段名称", dataIndex: "field", render: (value: string) => <Typography.Text code>{value}</Typography.Text> },
     { title: "数据类型", dataIndex: "type", width: 180 },
-    { title: "字段来源", dataIndex: "kind", render: (_: unknown, row) => ["id", "filename", "width", "height", "thumbnail", "original"].includes(row.field) ? <Tag>系统字段</Tag> : row.field === "vector" ? <Tag color="purple">检索特征</Tag> : <Tag color="blue">样本元数据</Tag> },
+    { title: "字段来源", dataIndex: "kind", render: (value: string) => <Tag color={value === "检索特征" ? "purple" : value === "系统字段" ? "default" : "blue"}>{value}</Tag> },
   ];
 
   const tableRows = detail ? [{
