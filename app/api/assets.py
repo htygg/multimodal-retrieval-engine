@@ -657,10 +657,13 @@ def rebuild_dataset_semantic_index(
         "SELECT table_name FROM semantic_indexes WHERE dataset_id=?", (dataset_id,)
     ).fetchone()
     db.execute(
-        """INSERT INTO semantic_indexes(dataset_id,model,dimension,table_name,indexed_count,is_stale)
-        VALUES(?,?,?,?,?,?) ON CONFLICT(dataset_id) DO UPDATE SET
-        model=excluded.model, dimension=excluded.dimension, table_name=excluded.table_name,
-        indexed_count=excluded.indexed_count, is_stale=excluded.is_stale, updated_at=CURRENT_TIMESTAMP""",
+        """INSERT INTO semantic_indexes(
+            dataset_id,model,dimension,table_name,indexed_count,is_stale
+        ) VALUES(?,?,?,?,?,?)
+        ON CONFLICT(dataset_id) DO UPDATE SET
+            model=excluded.model, dimension=excluded.dimension,
+            table_name=excluded.table_name, indexed_count=excluded.indexed_count,
+            is_stale=excluded.is_stale, updated_at=CURRENT_TIMESTAMP""",
         (dataset_id, provider.model, provider.dimension, table_name, indexed, int(is_stale)),
     )
     db.commit()
