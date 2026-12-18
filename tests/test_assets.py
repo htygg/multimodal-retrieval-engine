@@ -1,11 +1,10 @@
 import sqlite3
 from io import BytesIO
 
-import lancedb
-import pyarrow as pa
-
 from fastapi.testclient import TestClient
+import lancedb
 from PIL import Image
+import pyarrow as pa
 
 from app.core.config import get_settings
 from app.main import create_app
