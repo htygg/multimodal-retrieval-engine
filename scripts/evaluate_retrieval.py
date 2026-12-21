@@ -38,6 +38,7 @@ def run_mode(
     judgments: list[dict[str, Any]],
     mode: str,
     k: int,
+    rerank: bool = False,
 ) -> dict[str, Any]:
     rankings: dict[str, list[str]] = {}
     relevance: dict[str, dict[str, int] | list[str]] = {}
@@ -79,13 +80,12 @@ def main() -> None:
     with httpx.Client(timeout=120) as client:
         for mode in [value.strip() for value in args.modes.split(",") if value.strip()]:
             report["results"][mode] = run_mode(
-                client, args.base_url, args.dataset_id, judgments, mode, args.k
+                client, args.base_url, args.dataset_id, judgments, mode, args.k, args.rerank
             )
 
     rendered = json.dumps(report, ensure_ascii=False, indent=2)
     if args.output:
-        args.output.write_text(rendered + "
-", encoding="utf-8")
+        args.output.write_text(rendered + "\n", encoding="utf-8")
     print(rendered)
 
 
