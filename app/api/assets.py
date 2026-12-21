@@ -718,7 +718,10 @@ def rebuild_dataset_fts_index(
     fields = ["filename", "scene", "caption"]
     try:
         for field in fields:
-            images.create_fts_index(\n                field, base_tokenizer="ngram", ngram_min_length=2,\n                ngram_max_length=3, remove_stop_words=False, replace=True,\n            )
+            images.create_fts_index(
+                field, base_tokenizer="ngram", ngram_min_length=2,
+                ngram_max_length=3, remove_stop_words=False, replace=True,
+            )
     except Exception as exc:
         db.execute(
             """INSERT INTO fts_indexes(
@@ -793,7 +796,10 @@ def search(
 
     if mode == "keyword":
         candidate_limit = min(max(limit * 5, 50), 500)
-        lexical_query = images.search(\n            q.strip(), query_type="fts",\n            fts_columns=["filename", "scene", "caption"],\n        )
+        lexical_query = images.search(
+            q.strip(), query_type="fts",
+            fts_columns=["filename", "scene", "caption"],
+        )
         if filter_expression:
             lexical_query = lexical_query.where(filter_expression)
         lexical_rows = lexical_query.limit(candidate_limit).to_list()
