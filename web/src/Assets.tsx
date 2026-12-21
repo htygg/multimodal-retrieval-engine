@@ -95,6 +95,9 @@ export default function Assets() {
     request<FtsStatus>(root + "/" + datasetId + "/fts-index")
       .then(setFtsStatus)
       .catch(() => setFtsStatus(undefined));
+    request<RerankerStatus>(root + "/" + datasetId + "/reranker")
+      .then(setRerankerStatus)
+      .catch(() => setRerankerStatus(undefined));
     try {
       const [meta, rows, definitions] = await Promise.all([
         request<Info>(root + "/" + datasetId),
