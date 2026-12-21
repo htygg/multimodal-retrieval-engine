@@ -87,14 +87,16 @@ export default function Assets() {
     body.set("tags", tags.join(","));
     body.set("mode", searchMode);
     if (reference) body.set("file", reference);
+    request<FtsStatus>(root + "/" + datasetId + "/fts-index")
+      .then(setFtsStatus)
+      .catch(() => setFtsStatus(undefined));
     try {
-      const [meta, rows, definitions, fts] = await Promise.all([
+      const [meta, rows, definitions] = await Promise.all([
         request<Info>(root + "/" + datasetId),
         request<Hit[]>(root + "/" + datasetId + "/search?limit=100", { method: "POST", body }),
         request<TagDef[]>(root + "/" + datasetId + "/tags"),
-        request<FtsStatus>(root + "/" + datasetId + "/fts-index"),
       ]);
-      setInfo(meta); setImages(rows); setTagDefs(definitions); setFtsStatus(fts);
+      setInfo(meta); setImages(rows); setTagDefs(definitions);
       request<SemanticStatus>(root + "/" + datasetId + "/semantic-index")
         .then(setSemanticStatus)
         .catch(() => setSemanticStatus(undefined));
@@ -172,6 +174,7 @@ export default function Assets() {
       );
       setFtsStatus(await request<FtsStatus>(root + "/" + datasetId + "/fts-index"));
       message.success("全文索引构建完成：" + result.indexed_count + " 条记录");
+      await loadWorkspace();
     } catch (e) {
       message.error(e instanceof Error ? e.message : String(e));
     } finally { setBusy(false); }
