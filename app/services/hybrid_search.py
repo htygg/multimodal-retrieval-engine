@@ -45,7 +45,9 @@ def reciprocal_rank_fusion(
                 "fusion_score": round(score, 8),
                 "retrieval_sources": list(ranks[item_id]),
                 "source_ranks": ranks[item_id],
-                "retrieval_mode": "hybrid" if len(ranks[item_id]) > 1 else next(iter(ranks[item_id])),
+                "retrieval_mode": (
+                    "hybrid" if len(ranks[item_id]) > 1 else next(iter(ranks[item_id]))
+                ),
             }
         )
     return sorted(fused, key=lambda item: (-item["fusion_score"], item["id"]))
