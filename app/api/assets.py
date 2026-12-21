@@ -118,6 +118,13 @@ def catalog():
             updated_at TEXT DEFAULT CURRENT_TIMESTAMP)"""
         )
         _ensure_column(db, "semantic_indexes", "is_stale", "INTEGER NOT NULL DEFAULT 0")
+        db.execute(
+            """CREATE TABLE IF NOT EXISTS fts_indexes(
+            dataset_id TEXT PRIMARY KEY, table_name TEXT NOT NULL,
+            fields_json TEXT NOT NULL, indexed_count INTEGER NOT NULL DEFAULT 0,
+            table_version INTEGER NOT NULL, is_stale INTEGER NOT NULL DEFAULT 0,
+            updated_at TEXT DEFAULT CURRENT_TIMESTAMP)"""
+        )
         ensure_job_schema(db)
         stat_columns = {row["name"] for row in db.execute("PRAGMA table_info(dataset_stats)")}
         if "scene_counts_json" not in stat_columns:
@@ -136,6 +143,10 @@ def storage():
 def _mark_semantic_index_stale(dataset_id: str, db) -> None:
     db.execute(
         "UPDATE semantic_indexes SET is_stale=1, updated_at=CURRENT_TIMESTAMP WHERE dataset_id=?",
+        (dataset_id,),
+    )
+    db.execute(
+        "UPDATE fts_indexes SET is_stale=1, updated_at=CURRENT_TIMESTAMP WHERE dataset_id=?",
         (dataset_id,),
     )
 
@@ -361,6 +372,7 @@ def delete_dataset(dataset_id: str, db=Depends(catalog)):
     if semantic:
         store.drop_table(semantic["table_name"], ignore_missing=True)
     db.execute("DELETE FROM semantic_indexes WHERE dataset_id=?", (dataset_id,))
+    db.execute("DELETE FROM fts_indexes WHERE dataset_id=?", (dataset_id,))
     db.execute("DELETE FROM dataset_tags WHERE dataset_id=?", (dataset_id,))
     db.execute("DELETE FROM dataset_stats WHERE dataset_id=?", (dataset_id,))
     db.execute("DELETE FROM datasets WHERE id=?", (dataset_id,))
