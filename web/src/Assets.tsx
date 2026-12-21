@@ -18,7 +18,7 @@ type SemanticStatus = { enabled: boolean; configured: boolean; model?: string; d
 type Hit = {
   id: string; filename: string; scene: string; tags: string[]; caption: string;
   width: number; height: number; similarity?: number; color_similarity?: number; spatial_similarity?: number;
-  semantic_score?: number; semantic_distance?: number; retrieval_mode?: string;
+  semantic_score?: number; semantic_distance?: number; retrieval_mode?: string;\n  fusion_score?: number; retrieval_sources?: string[]; source_ranks?: Record<string, number>;
 };
 const root = "/api/v1/datasets";
 
@@ -112,6 +112,13 @@ export default function Assets() {
     request<SemanticStatus>(root + "/" + datasetId + "/semantic-index")
       .then(setSemanticStatus)
       .catch(() => setSemanticStatus(undefined));
+  }, [datasetId, info?.count]);
+
+  useEffect(() => {
+    if (!datasetId) { setFtsStatus(undefined); return; }
+    request<FtsStatus>(root + "/" + datasetId + "/fts-index")
+      .then(setFtsStatus)
+      .catch(() => setFtsStatus(undefined));
   }, [datasetId, info?.count]);
 
   useEffect(() => {
@@ -396,7 +403,7 @@ export default function Assets() {
               ]}
             />
             <Input.Search allowClear placeholder={searchMode === "semantic" ? "描述你要查找的图片，例如：夜间道路上的挖掘机" : searchMode === "hybrid" ? "混合检索：同时匹配语义与关键词" : "搜索文件名、场景或描述"} value={keyword} onChange={(event) => setKeyword(event.target.value)} />
-            <Button icon={<SearchOutlined />} onClick={() => document.getElementById("image-reference")?.click()}>以图搜图</Button>
+            <Button icon={<SearchOutlined />} disabled={searchMode === "keyword" || searchMode === "hybrid"} onClick={() => document.getElementById("image-reference")?.click()}>以图搜图</Button>
             {searchMode === "semantic" && semanticStatus?.configured && (
               <Button loading={busy} onClick={() => void buildSemanticIndex()} disabled={!info?.count}>
                 {semanticStatus.indexed_count > 0 ? "重建语义索引" : "构建语义索引"}
