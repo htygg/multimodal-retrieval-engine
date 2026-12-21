@@ -15,12 +15,14 @@ type Info = { scenes: Record<string, number>; count: number; partition_count: nu
 type TagDef = { name: string; category: string; color: string; source: string };
 type SemanticJob = { id: string; status: string; total_count: number; processed_count: number; failed_count: number; retry_count: number; last_error?: string };
 type SemanticStatus = { enabled: boolean; configured: boolean; model?: string; dimension?: number; indexed_count: number; total_count: number; updated_at?: string; ready: boolean; needs_rebuild: boolean };
-type FtsStatus = { ready: boolean; configured: boolean; fields: string[]; indexed_count: number; total_count: number; needs_rebuild: boolean; updated_at?: string };\ntype RerankerStatus = { enabled: boolean; configured: boolean; model?: string; max_candidates: number; error?: string };
+type FtsStatus = { ready: boolean; configured: boolean; fields: string[]; indexed_count: number; total_count: number; needs_rebuild: boolean; updated_at?: string };
+type RerankerStatus = { enabled: boolean; configured: boolean; model?: string; max_candidates: number; error?: string };
 type Hit = {
   id: string; filename: string; scene: string; tags: string[]; caption: string;
   width: number; height: number; similarity?: number; color_similarity?: number; spatial_similarity?: number;
   semantic_score?: number; semantic_distance?: number; retrieval_mode?: string;
-  fusion_score?: number; full_text_score?: number; retrieval_sources?: string[]; source_ranks?: Record<string, number>;\n  rerank_score?: number; rerank_rank?: number; rerank_model?: string; rerank_applied?: boolean;
+  fusion_score?: number; full_text_score?: number; retrieval_sources?: string[]; source_ranks?: Record<string, number>;
+  rerank_score?: number; rerank_rank?: number; rerank_model?: string; rerank_applied?: boolean;
 };
 const root = "/api/v1/datasets";
 
@@ -45,7 +47,9 @@ export default function Assets() {
   const [keyword, setKeyword] = useState("");
   const [searchMode, setSearchMode] = useState<"legacy" | "semantic" | "keyword" | "hybrid">("legacy");
   const [semanticStatus, setSemanticStatus] = useState<SemanticStatus>();
-  const [ftsStatus, setFtsStatus] = useState<FtsStatus>();\n  const [rerankerStatus, setRerankerStatus] = useState<RerankerStatus>();\n  const [rerankEnabled, setRerankEnabled] = useState(false);
+  const [ftsStatus, setFtsStatus] = useState<FtsStatus>();
+  const [rerankerStatus, setRerankerStatus] = useState<RerankerStatus>();
+  const [rerankEnabled, setRerankEnabled] = useState(false);
   const [semanticJob, setSemanticJob] = useState<SemanticJob>();
   const [reference, setReference] = useState<File>();
   const [referenceUrl, setReferenceUrl] = useState("");
@@ -85,7 +89,8 @@ export default function Assets() {
     body.set("scene", scene);
     body.set("q", keyword);
     body.set("tags", tags.join(","));
-    body.set("mode", searchMode);\n    body.set("rerank", String(rerankEnabled));
+    body.set("mode", searchMode);
+    body.set("rerank", String(rerankEnabled));
     if (reference) body.set("file", reference);
     request<FtsStatus>(root + "/" + datasetId + "/fts-index")
       .then(setFtsStatus)
