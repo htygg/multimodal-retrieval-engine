@@ -44,7 +44,7 @@ def run_mode(
     for item in judgments:
         response = client.post(
             f"{base_url.rstrip('/')}/api/v1/datasets/{dataset_id}/search",
-            data={"mode": mode, "q": item["query"]},
+            data={"mode": mode, "q": item["query"], "rerank": str(rerank).lower()},
             params={"limit": k},
         )
         response.raise_for_status()
@@ -62,6 +62,7 @@ def main() -> None:
     parser.add_argument("--judgments", type=Path, required=True)
     parser.add_argument("--modes", default="keyword,semantic,hybrid")
     parser.add_argument("--k", type=int, default=10)
+    parser.add_argument("--rerank", action="store_true", help="Enable reranking for each selected mode")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     if args.k < 1:
@@ -72,6 +73,7 @@ def main() -> None:
         "dataset_id": args.dataset_id,
         "query_count": len(judgments),
         "cutoff": args.k,
+        "rerank": args.rerank,
         "results": {},
     }
     with httpx.Client(timeout=120) as client:
@@ -82,7 +84,8 @@ def main() -> None:
 
     rendered = json.dumps(report, ensure_ascii=False, indent=2)
     if args.output:
-        args.output.write_text(rendered + "\n", encoding="utf-8")
+        args.output.write_text(rendered + "
+", encoding="utf-8")
     print(rendered)
 
 
