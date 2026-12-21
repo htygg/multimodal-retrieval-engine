@@ -44,6 +44,7 @@ class HttpJsonRerankerProvider:
         self.max_candidates = max_candidates
         self.instruction = instruction
         self.timeout = timeout
+        self.api_key = api_key
 
     def score(
         self, query: dict[str, str], documents: list[dict[str, str]]
@@ -59,7 +60,10 @@ class HttpJsonRerankerProvider:
         request = Request(
             self.endpoint,
             data=json.dumps(payload).encode("utf-8"),
-            headers={"Content-Type": "application/json"},
+            headers={
+                "Content-Type": "application/json",
+                **({"Authorization": "Bearer " + self.api_key} if self.api_key else {}),
+            },
             method="POST",
         )
         try:
@@ -111,4 +115,5 @@ def get_reranker_provider() -> RerankerProvider | None:
         max_candidates=settings.reranker_max_candidates,
         instruction=settings.reranker_instruction,
         timeout=settings.reranker_timeout,
+        api_key=settings.reranker_api_key,
     )
