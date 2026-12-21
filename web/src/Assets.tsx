@@ -14,7 +14,7 @@ type Dataset = { id: string; project: string; name: string; description: string;
 type Info = { scenes: Record<string, number>; count: number; partition_count: number; version: number; table: string; feature_version: string; fields: Record<string, string> };
 type TagDef = { name: string; category: string; color: string; source: string };
 type SemanticJob = { id: string; status: string; total_count: number; processed_count: number; failed_count: number; retry_count: number; last_error?: string };
-type SemanticStatus = { enabled: boolean; configured: boolean; model?: string; dimension?: number; indexed_count: number; total_count: number; updated_at?: string; ready: boolean; needs_rebuild: boolean };
+type SemanticStatus = { enabled: boolean; configured: boolean; model?: string; dimension?: number; indexed_count: number; total_count: number; updated_at?: string; ready: boolean; needs_rebuild: boolean };\ntype FtsStatus = { ready: boolean; configured: boolean; fields: string[]; indexed_count: number; total_count: number; needs_rebuild: boolean; updated_at?: string };
 type Hit = {
   id: string; filename: string; scene: string; tags: string[]; caption: string;
   width: number; height: number; similarity?: number; color_similarity?: number; spatial_similarity?: number;
@@ -41,8 +41,8 @@ export default function Assets() {
   const [scene, setScene] = useState("");
   const [tags, setTags] = useState<string[]>([]);
   const [keyword, setKeyword] = useState("");
-  const [searchMode, setSearchMode] = useState<"legacy" | "semantic">("legacy");
-  const [semanticStatus, setSemanticStatus] = useState<SemanticStatus>();
+  const [searchMode, setSearchMode] = useState<"legacy" | "semantic" | "keyword" | "hybrid">("legacy");
+  const [semanticStatus, setSemanticStatus] = useState<SemanticStatus>();\n  const [ftsStatus, setFtsStatus] = useState<FtsStatus>();
   const [semanticJob, setSemanticJob] = useState<SemanticJob>();
   const [reference, setReference] = useState<File>();
   const [referenceUrl, setReferenceUrl] = useState("");
@@ -85,12 +85,13 @@ export default function Assets() {
     body.set("mode", searchMode);
     if (reference) body.set("file", reference);
     try {
-      const [meta, rows, definitions] = await Promise.all([
+      const [meta, rows, definitions, fts] = await Promise.all([
         request<Info>(root + "/" + datasetId),
         request<Hit[]>(root + "/" + datasetId + "/search?limit=100", { method: "POST", body }),
         request<TagDef[]>(root + "/" + datasetId + "/tags"),
+        request<FtsStatus>(root + "/" + datasetId + "/fts-index"),
       ]);
-      setInfo(meta); setImages(rows); setTagDefs(definitions);
+      setInfo(meta); setImages(rows); setTagDefs(definitions); setFtsStatus(fts);
       request<SemanticStatus>(root + "/" + datasetId + "/semantic-index")
         .then(setSemanticStatus)
         .catch(() => setSemanticStatus(undefined));
@@ -151,6 +152,20 @@ export default function Assets() {
 
   const sceneOptions = useMemo(() => Object.keys(info?.scenes || {}).map((value) => ({ value, label: value + " (" + info!.scenes[value] + ")" })), [info]);
   const tagOptions = tagDefs.map((item) => ({ value: item.name, label: item.name }));
+
+  async function buildFtsIndex() {
+    if (!datasetId) return;
+    setBusy(true);
+    try {
+      const result = await request<{ indexed_count: number; fields: string[] }>(
+        root + "/" + datasetId + "/fts-index/rebuild", { method: "POST" },
+      );
+      setFtsStatus(await request<FtsStatus>(root + "/" + datasetId + "/fts-index"));
+      message.success("全文索引构建完成：" + result.indexed_count + " 条记录");
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : String(e));
+    } finally { setBusy(false); }
+  }
 
   async function buildSemanticIndex() {
     if (!datasetId) return;
@@ -373,18 +388,23 @@ export default function Assets() {
           <div className="image-query-toolbar">
             <Select
               value={searchMode}
-              onChange={(value: "legacy" | "semantic") => setSearchMode(value)}
+              onChange={(value: "legacy" | "semantic" | "keyword" | "hybrid") => { setSearchMode(value); if (value === "keyword" || value === "hybrid") setReference(undefined); }}
               style={{ width: 142 }}
               options={[
                 { value: "legacy", label: "传统特征检索" },
                 { value: "semantic", label: "语义检索" },
               ]}
             />
-            <Input.Search allowClear placeholder={searchMode === "semantic" ? "描述你要查找的图片，例如：夜间道路上的挖掘机" : "搜索文件名、场景或描述"} value={keyword} onChange={(event) => setKeyword(event.target.value)} />
+            <Input.Search allowClear placeholder={searchMode === "semantic" ? "描述你要查找的图片，例如：夜间道路上的挖掘机" : searchMode === "hybrid" ? "混合检索：同时匹配语义与关键词" : "搜索文件名、场景或描述"} value={keyword} onChange={(event) => setKeyword(event.target.value)} />
             <Button icon={<SearchOutlined />} onClick={() => document.getElementById("image-reference")?.click()}>以图搜图</Button>
             {searchMode === "semantic" && semanticStatus?.configured && (
               <Button loading={busy} onClick={() => void buildSemanticIndex()} disabled={!info?.count}>
                 {semanticStatus.indexed_count > 0 ? "重建语义索引" : "构建语义索引"}
+              </Button>
+            )}
+            {(searchMode === "keyword" || searchMode === "hybrid") && (
+              <Button loading={busy} onClick={() => void buildFtsIndex()} disabled={!info?.count}>
+                {ftsStatus?.configured ? "重建全文索引" : "构建全文索引"}
               </Button>
             )}
             <input id="image-reference" type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(event) => setReference(event.target.files?.[0])} />
@@ -422,6 +442,19 @@ export default function Assets() {
           </div>}
           {searchMode === "semantic" && !semanticStatus?.configured && (
             <Alert type="warning" showIcon message="语义模型尚未配置" description="请在后端 .env 配置 Embedding Provider。传统特征检索仍可正常使用。" />
+          )}
+          {(searchMode === "keyword" || searchMode === "hybrid") && (
+            <Alert
+              type={ftsStatus?.ready ? "success" : "warning"}
+              showIcon
+              message={ftsStatus?.ready ? "全文索引已就绪" : "全文索引尚未构建或已过期"}
+              description={ftsStatus?.ready
+                ? "已索引 " + ftsStatus.indexed_count + "/" + ftsStatus.total_count + " 条 · 字段：" + ftsStatus.fields.join("、")
+                : "请先构建全文索引；数据新增、修改或删除后需要重建。"}
+            />
+          )}
+          {searchMode === "hybrid" && (!semanticStatus?.ready || semanticStatus.needs_rebuild) && (
+            <Alert type="warning" showIcon message="语义索引未就绪" description="混合检索需要同时具备有效的全文索引和语义索引。" />
           )}
           {searchMode === "semantic" && semanticStatus?.configured && (
             <Alert type={semanticStatus.ready && !semanticStatus.needs_rebuild ? "success" : "info"} showIcon
@@ -467,6 +500,18 @@ export default function Assets() {
                       <div style={{ minHeight: 23, marginTop: 3 }}>{(item.tags || []).slice(0, 3).map((tag) => <Tag key={tag}>{tag}</Tag>)}</div>
                       {item.retrieval_mode === "semantic" && item.semantic_score !== undefined && (
                         <Typography.Text type="secondary" style={{ fontSize: 11 }}>语义排序分 {item.semantic_score.toFixed(4)}</Typography.Text>
+                      )}
+                      {item.fusion_score !== undefined && (
+                        <div style={{ marginTop: 3 }}>
+                          <Typography.Text type="secondary" style={{ fontSize: 11 }}>
+                            RRF 融合分 {item.fusion_score.toFixed(5)}
+                          </Typography.Text>
+                          <div>{(item.retrieval_sources || []).map((source) => (
+                            <Tag key={source} color={source === "vector" ? "blue" : "green"}>
+                              {source === "vector" ? "语义召回" : source === "full_text" ? "全文召回" : source}
+                            </Tag>
+                          ))}</div>
+                        </div>
                       )}
                       {item.similarity !== undefined && <div style={{ display: "grid", gap: 2 }}>
                         <Typography.Text type="secondary" style={{ fontSize: 11 }}>综合 {item.similarity.toFixed(1)}%</Typography.Text>
