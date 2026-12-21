@@ -179,7 +179,82 @@ SQLite Catalog 新增 `semantic_index_jobs`，记录任务、模型 Profile、�
 
 当前仍需后续补齐：任务心跳/租约、多进程协调、单图片永久失败隔离、指标告警和大规模压测。
 
-## 9. 当前边界与下一步
+## 10. 混合检索（P1.2.3）
+
+### 目标
+
+在现有图片语义检索上增加 LanceDB BM25 全文召回和 RRF 融合，提供统一的文本检索入口。传统颜色/空间特征检索保持独立，不参与本次 RRF。
+
+### 逻辑链路
+
+```text
+用户文本 Query + Scene / Tags Filter
+              |
+         Search API
+              |
+      Query / Filter Planner
+          /         \
+         /           \
+ Vector Recall     BM25 FTS Recall
+ semantic table    image asset table
+         \           /
+          \         /
+        Reciprocal Rank Fusion
+                 |
+       去重、排序、分页、解释
+                 |
+          TopK Search Results
+```
+
+- Vector Recall：复用当前 Dataset 的语义索引和 Embedding Provider。
+- BM25 Recall：直接在图片主表的 `filename`、`scene`、`caption` 字段上建立 LanceDB FTS 索引。
+- 中文分词：首版使用 2～3 字符 n-gram，避免依赖额外词典下载；英文、数字和文件名也可参与全文检索。
+- Metadata Filter：Scene 与 Tags 在各召回通道内分别过滤，避免融合后过滤导致 TopK 不足。
+- RRF：默认 `k=60`，各通道按排名贡献 `1/(k+rank)`；不直接比较 BM25 原始分与向量距离，避免不同分数空间混用。
+- 候选集：每个通道默认召回 `max(limit*5, 50)`，最多 500 条，再融合、去重和分页。
+
+### 全文索引 Catalog
+
+SQLite 新增 `fts_indexes`，保存 Dataset、LanceDB Table、索引字段、记录数、构建时 Table Version、stale 状态和更新时间。
+
+样本新增、修改、删除时，语义索引和全文索引同时标记 stale。只有索引覆盖当前 Dataset 版本时才允许 keyword/hybrid 查询，防止静默漏召回。
+
+### API
+
+| Method | Endpoint | 用途 |
+|---|---|---|
+| GET | `/api/v1/datasets/{id}/fts-index` | 查看全文索引状态 |
+| POST | `/api/v1/datasets/{id}/fts-index/rebuild` | 构建/重建 filename、scene、caption FTS |
+| POST | `/api/v1/datasets/{id}/search` | 支持 legacy / semantic / keyword / hybrid |
+
+Search 请求仍使用 multipart/form-data：
+- `mode=keyword`：仅 BM25 全文召回，不需要 Embedding Provider。
+- `mode=hybrid`：文本向量召回 + BM25 全文召回 + RRF。
+- `mode=semantic`：保留原语义检索。
+- `mode=legacy`：保留传统特征检索和原有过滤行为。
+- `scene`、`tags`：结构化过滤条件。
+
+混合结果包含 `fusion_score`、`retrieval_sources`、`source_ranks`，可解释每张图片来自哪些召回通道及其通道内排名。RRF 分数是融合排序值，不是概率。
+
+### 评测指标
+
+新增离线评测函数，支持：
+- Recall@K：相关样本召回覆盖率。
+- MRR：首个相关结果的倒数排名。
+- nDCG@K：支持分级相关性标注的排序质量。
+- Macro Average 与 Query 级明细。
+
+后续应维护人工标注的 Query / Relevant Asset 集合，分别对比 BM25、Vector、Hybrid 的指标，不能仅凭 UI 观感调参。
+
+### 当前限制与下一步
+
+- 当前 FTS 索引构建为同步操作，适合小规模数据集验证；大规模数据集需改为持久化异步索引任务。
+- 首版仅支持文本 Query 的 keyword/hybrid，不支持图片 Query 与关键词混合。
+- RRF 为固定参数基线，尚未实现可配置通道权重、Reranker 和查询意图路由。
+- FTS 当前覆盖文件名、场景和描述，不包含独立 Tag 全文索引；Tags 作为精确过滤条件。
+- 当前评测只提供指标计算函数，尚未提供完整标注工作台和在线评测任务。
+
+## 11. 当前边界与下一步
 
 当前已实现的首个垂直切片：
 - Provider SPI 与 DashScope REST 适配。
