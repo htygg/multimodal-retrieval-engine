@@ -17,6 +17,8 @@ def test_rrf_fuses_ranked_lists_and_keeps_source_ranks():
     assert fused[0]["retrieval_sources"] == ["vector", "full_text"]
     assert fused[0]["source_ranks"] == {"vector": 2, "full_text": 1}
     assert fused[0]["retrieval_mode"] == "hybrid"
+    assert fused[0]["semantic_score"] == 0.8
+    assert fused[0]["full_text_score"] == 0.95
     assert fused[1]["retrieval_mode"] == "vector"
     assert fused[2]["retrieval_mode"] == "full_text"
 
