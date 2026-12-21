@@ -409,11 +409,13 @@ export default function Assets() {
           <div className="image-query-toolbar">
             <Select
               value={searchMode}
-              onChange={(value: "legacy" | "semantic" | "keyword" | "hybrid") => { setSearchMode(value); if (value === "keyword" || value === "hybrid") setReference(undefined); }}
+              onChange={(value: "legacy" | "semantic" | "keyword" | "hybrid") => { setSearchMode(value); if (value === "keyword" || value === "hybrid") setReference(undefined); if (value === "legacy") setRerankEnabled(false); }}
               style={{ width: 142 }}
               options={[
                 { value: "legacy", label: "传统特征检索" },
                 { value: "semantic", label: "语义检索" },
+                { value: "keyword", label: "全文关键词" },
+                { value: "hybrid", label: "混合检索" },
               ]}
             />
             <Input.Search allowClear placeholder={searchMode === "semantic" ? "描述你要查找的图片，例如：夜间道路上的挖掘机" : searchMode === "hybrid" ? "混合检索：同时匹配语义与关键词" : "搜索文件名、场景或描述"} value={keyword} onChange={(event) => setKeyword(event.target.value)} />
