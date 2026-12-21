@@ -38,6 +38,7 @@ class HttpJsonRerankerProvider:
         max_candidates: int,
         instruction: str,
         timeout: float = 60.0,
+        api_key: str = "",
     ):
         self.endpoint = endpoint
         self.model = model
