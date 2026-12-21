@@ -2,7 +2,8 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from app.api.assets import catalog, router as assets_router
+from app.api.assets import catalog
+from app.api.assets import router as assets_router
 from app.api.routes import router
 from app.core.config import get_settings
 from app.services.index_jobs import SemanticIndexWorker
