@@ -806,10 +806,8 @@ def search(
         ranked = [{
             key: row.get(key)
             for key in ["id", "filename", "scene", "tags", "caption", "width", "height"]
-        } for row in lexical_rows]
+        } | {"tags": row.get("tags") or []} for row in lexical_rows]
         results = reciprocal_rank_fusion({"full_text": ranked})
-        for item, row in zip(results, lexical_rows, strict=False):
-            item["tags"] = item.get("tags") or []
         return results[offset:offset + limit]
 
     if mode in ("semantic", "hybrid"):
@@ -860,7 +858,10 @@ def search(
                 for item in vector_ranked[offset:offset + limit]
             ]
 
-        lexical_query = images.search(q.strip(), query_type="fts")
+        lexical_query = images.search(
+            q.strip(), query_type="fts",
+            fts_columns=["filename", "scene", "caption"],
+        )
         if filter_expression:
             lexical_query = lexical_query.where(filter_expression)
         lexical_rows = lexical_query.limit(candidate_limit).to_list()
@@ -881,16 +882,6 @@ def search(
     else:
         query = images.search().select(columns)
 
-    if q.strip():
-        value = q.strip().lower().replace("'", "''")
-        filters.append(
-            "("
-            + " OR ".join(
-                f"strpos(lower({field}), '{value}') > 0"
-                for field in ["filename", "caption", "scene"]
-            )
-            + ")"
-        )
     if filter_expression:
         query = query.where(filter_expression)
     if q.strip() and mode == "legacy":
