@@ -808,7 +808,10 @@ def search(
         ranked = [{
             key: row.get(key)
             for key in ["id", "filename", "scene", "tags", "caption", "width", "height"]
-        } | {"tags": row.get("tags") or []} for row in lexical_rows]
+        } | {
+            "tags": row.get("tags") or [],
+            "full_text_score": round(float(row.get("_score", 0.0)), 6),
+        } for row in lexical_rows]
         results = reciprocal_rank_fusion({"full_text": ranked})
         return results[offset:offset + limit]
 
