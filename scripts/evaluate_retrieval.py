@@ -63,7 +63,9 @@ def main() -> None:
     parser.add_argument("--judgments", type=Path, required=True)
     parser.add_argument("--modes", default="keyword,semantic,hybrid")
     parser.add_argument("--k", type=int, default=10)
-    parser.add_argument("--rerank", action="store_true", help="Enable reranking for each selected mode")
+    parser.add_argument(
+        "--rerank", action="store_true", help="Enable reranking for each selected mode"
+    )
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     if args.k < 1:
