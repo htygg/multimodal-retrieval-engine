@@ -353,3 +353,84 @@ def test_semantic_image_index_and_text_search(tmp_path, monkeypatch):
         )
         assert refreshed.status_code == 200
         assert refreshed.json()[0]["caption"] == "red car updated"
+
+
+def test_keyword_and_hybrid_search_with_fts_and_rrf(tmp_path, monkeypatch):
+    class FakeEmbeddingProvider:
+        model = "fake-multimodal"
+        dimension = 3
+
+        def embed_images(self, items):
+            return [[1.0, 0.0, 0.0] for _ in items]
+
+        def embed_text(self, text):
+            return [1.0, 0.0, 0.0] if "car" in text.lower() else [0.0, 1.0, 0.0]
+
+    from app.services.index_jobs import process_one_job
+
+    monkeypatch.setattr(get_settings(), "asset_root", str(tmp_path))
+    monkeypatch.setattr(
+        "app.api.assets.get_embedding_provider", lambda: FakeEmbeddingProvider()
+    )
+    monkeypatch.setattr(
+        "app.services.index_jobs.get_embedding_provider", lambda: FakeEmbeddingProvider()
+    )
+    url = "/api/v1/datasets"
+
+    with TestClient(create_app()) as client:
+        created = client.post(url, json={"project": "hybrid", "name": "traffic"})
+        assert created.status_code == 201, created.text
+        dataset_id = created.json()["id"]
+        path = url + "/" + dataset_id
+
+        red = client.post(
+            path + "/images",
+            files={"file": ("red-car.png", picture("red")["file"][1], "image/png")},
+            data={"scene": "vehicle", "tags": '["car"]', "caption": "red car on road"},
+        )
+        blue = client.post(
+            path + "/images",
+            files={"file": ("blue-person.png", picture("blue")["file"][1], "image/png")},
+            data={"scene": "pedestrian", "tags": '["person"]', "caption": "person crossing road"},
+        )
+        assert red.status_code == 200 and blue.status_code == 200
+
+        fts = client.post(path + "/fts-index/rebuild")
+        assert fts.status_code == 200, fts.text
+        assert fts.json()["ready"] is True
+        fts_status = client.get(path + "/fts-index")
+        assert fts_status.status_code == 200
+        assert fts_status.json()["ready"] is True
+
+        keyword = client.post(
+            path + "/search", data={"mode": "keyword", "q": "red car"}
+        )
+        assert keyword.status_code == 200, keyword.text
+        assert keyword.json()
+        assert keyword.json()[0]["caption"] == "red car on road"
+        assert keyword.json()[0]["retrieval_mode"] == "full_text"
+
+        submitted = client.post(path + "/semantic-index/rebuild")
+        assert submitted.status_code == 202, submitted.text
+        assert process_one_job() is True
+        assert process_one_job() is True
+
+        hybrid = client.post(
+            path + "/search", data={"mode": "hybrid", "q": "red car"}
+        )
+        assert hybrid.status_code == 200, hybrid.text
+        assert hybrid.json()
+        assert hybrid.json()[0]["id"] == red.json()["id"]
+        assert "fusion_score" in hybrid.json()[0]
+        assert "source_ranks" in hybrid.json()[0]
+        assert "retrieval_sources" in hybrid.json()[0]
+
+        client.post(
+            path + "/images",
+            files={"file": ("green.png", picture("green")["file"][1], "image/png")},
+            data={"scene": "vehicle", "caption": "green vehicle"},
+        )
+        stale = client.post(
+            path + "/search", data={"mode": "keyword", "q": "vehicle"}
+        )
+        assert stale.status_code == 409
