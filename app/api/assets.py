@@ -20,7 +20,6 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.core.config import get_settings
 from app.services.embeddings import EmbeddingProviderError, get_embedding_provider
 from app.services.hybrid_search import reciprocal_rank_fusion
-from app.services.rerankers import RerankerProviderError, get_reranker_provider
 from app.services.index_jobs import (
     create_job,
     ensure_job_schema,
@@ -29,6 +28,7 @@ from app.services.index_jobs import (
     request_cancel,
     retry_job,
 )
+from app.services.rerankers import RerankerProviderError, get_reranker_provider
 
 router = APIRouter(prefix="/datasets", tags=["Image datasets"])
 write_lock = Lock()
