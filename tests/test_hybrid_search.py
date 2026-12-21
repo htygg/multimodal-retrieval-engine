@@ -3,12 +3,12 @@ from app.services.hybrid_search import reciprocal_rank_fusion
 
 def test_rrf_fuses_ranked_lists_and_keeps_source_ranks():
     vector = [
-        {"id": "a", "caption": "semantic first"},
-        {"id": "b", "caption": "semantic second"},
+        {"id": "a", "caption": "semantic first", "semantic_score": 0.9},
+        {"id": "b", "caption": "semantic second", "semantic_score": 0.8},
     ]
     lexical = [
-        {"id": "b", "caption": "keyword first"},
-        {"id": "c", "caption": "keyword second"},
+        {"id": "b", "caption": "keyword first", "full_text_score": 0.95},
+        {"id": "c", "caption": "keyword second", "full_text_score": 0.7},
     ]
 
     fused = reciprocal_rank_fusion({"vector": vector, "full_text": lexical})
