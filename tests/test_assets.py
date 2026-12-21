@@ -409,6 +409,7 @@ def test_keyword_and_hybrid_search_with_fts_and_rrf(tmp_path, monkeypatch):
         assert keyword.json()
         assert keyword.json()[0]["caption"] == "red car on road"
         assert keyword.json()[0]["retrieval_mode"] == "full_text"
+        assert "full_text_score" in keyword.json()[0]
 
         submitted = client.post(path + "/semantic-index/rebuild")
         assert submitted.status_code == 202, submitted.text
@@ -424,6 +425,9 @@ def test_keyword_and_hybrid_search_with_fts_and_rrf(tmp_path, monkeypatch):
         assert "fusion_score" in hybrid.json()[0]
         assert "source_ranks" in hybrid.json()[0]
         assert "retrieval_sources" in hybrid.json()[0]
+        assert set(hybrid.json()[0]["retrieval_sources"]) == {"vector", "full_text"}
+        assert "semantic_score" in hybrid.json()[0]
+        assert "full_text_score" in hybrid.json()[0]
 
         client.post(
             path + "/images",
