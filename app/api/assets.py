@@ -11,6 +11,7 @@ from uuid import uuid4
 
 import lancedb
 import pyarrow as pa
+from lancedb.index import FTS
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, Response, UploadFile
 from PIL import Image, ImageOps
 from pydantic import BaseModel, ConfigDict, Field
@@ -718,9 +719,15 @@ def rebuild_dataset_fts_index(
     fields = ["filename", "scene", "caption"]
     try:
         for field in fields:
-            images.create_fts_index(
-                field, base_tokenizer="ngram", ngram_min_length=2,
-                ngram_max_length=3, remove_stop_words=False, replace=True,
+            images.create_index(
+                field,
+                config=FTS(
+                    base_tokenizer="ngram",
+                    ngram_min_length=2,
+                    ngram_max_length=3,
+                    remove_stop_words=False,
+                ),
+                replace=True,
             )
     except Exception as exc:
         db.execute(
