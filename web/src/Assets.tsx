@@ -14,11 +14,13 @@ type Dataset = { id: string; project: string; name: string; description: string;
 type Info = { scenes: Record<string, number>; count: number; partition_count: number; version: number; table: string; feature_version: string; fields: Record<string, string> };
 type TagDef = { name: string; category: string; color: string; source: string };
 type SemanticJob = { id: string; status: string; total_count: number; processed_count: number; failed_count: number; retry_count: number; last_error?: string };
-type SemanticStatus = { enabled: boolean; configured: boolean; model?: string; dimension?: number; indexed_count: number; total_count: number; updated_at?: string; ready: boolean; needs_rebuild: boolean };\ntype FtsStatus = { ready: boolean; configured: boolean; fields: string[]; indexed_count: number; total_count: number; needs_rebuild: boolean; updated_at?: string };
+type SemanticStatus = { enabled: boolean; configured: boolean; model?: string; dimension?: number; indexed_count: number; total_count: number; updated_at?: string; ready: boolean; needs_rebuild: boolean };
+type FtsStatus = { ready: boolean; configured: boolean; fields: string[]; indexed_count: number; total_count: number; needs_rebuild: boolean; updated_at?: string };
 type Hit = {
   id: string; filename: string; scene: string; tags: string[]; caption: string;
   width: number; height: number; similarity?: number; color_similarity?: number; spatial_similarity?: number;
-  semantic_score?: number; semantic_distance?: number; retrieval_mode?: string;\n  fusion_score?: number; retrieval_sources?: string[]; source_ranks?: Record<string, number>;
+  semantic_score?: number; semantic_distance?: number; retrieval_mode?: string;
+  fusion_score?: number; retrieval_sources?: string[]; source_ranks?: Record<string, number>;
 };
 const root = "/api/v1/datasets";
 
@@ -42,7 +44,8 @@ export default function Assets() {
   const [tags, setTags] = useState<string[]>([]);
   const [keyword, setKeyword] = useState("");
   const [searchMode, setSearchMode] = useState<"legacy" | "semantic" | "keyword" | "hybrid">("legacy");
-  const [semanticStatus, setSemanticStatus] = useState<SemanticStatus>();\n  const [ftsStatus, setFtsStatus] = useState<FtsStatus>();
+  const [semanticStatus, setSemanticStatus] = useState<SemanticStatus>();
+  const [ftsStatus, setFtsStatus] = useState<FtsStatus>();
   const [semanticJob, setSemanticJob] = useState<SemanticJob>();
   const [reference, setReference] = useState<File>();
   const [referenceUrl, setReferenceUrl] = useState("");
