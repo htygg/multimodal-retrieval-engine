@@ -28,6 +28,7 @@ def test_http_json_reranker_sends_multimodal_payload_and_returns_scores():
     def fake_urlopen(request, timeout):
         captured["payload"] = json.loads(request.data)
         captured["timeout"] = timeout
+        captured["authorization"] = request.get_header("Authorization")
         return FakeResponse()
 
     provider = HttpJsonRerankerProvider(
@@ -36,6 +37,7 @@ def test_http_json_reranker_sends_multimodal_payload_and_returns_scores():
         max_candidates=20,
         instruction="Find relevant images.",
         timeout=12,
+        api_key="test-secret",
     )
     with patch("app.services.rerankers.urlopen", fake_urlopen):
         scores = provider.score(
@@ -48,6 +50,7 @@ def test_http_json_reranker_sends_multimodal_payload_and_returns_scores():
     assert captured["payload"]["query"]["text"] == "night road pedestrian"
     assert captured["payload"]["documents"][0]["image"].startswith("data:image/jpeg")
     assert captured["timeout"] == 12
+    assert captured["authorization"] == "Bearer test-secret"
 
 
 @pytest.mark.parametrize(
