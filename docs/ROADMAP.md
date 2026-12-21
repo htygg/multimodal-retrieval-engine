@@ -76,6 +76,23 @@
 
 **边界**：当前 Worker 随 FastAPI lifespan 在单进程后台线程运行，面向本地单实例部署。不可直接横向启动多个 API Worker 或服务副本共享本地 SQLite/LanceDB。重试以批次为单位，单张图片永久失败隔离和死信队列仍需后续建设。
 
+## 当前开发切片（P1.2.3：图片混合检索）
+
+- [x] LanceDB FTS 索引 Catalog 与 stale 状态管理
+- [x] filename / scene / caption 多字段 BM25 全文索引
+- [x] 中文 2～3 字符 n-gram tokenizer
+- [x] Keyword-only 检索 API
+- [x] Vector + BM25 双通道召回
+- [x] RRF 融合、去重和来源排名解释
+- [x] Scene / Tags 过滤在各召回通道内执行
+- [x] 图片工作台增加全文检索和混合检索模式
+- [x] Recall@K、MRR、nDCG@K 离线指标函数
+- [ ] CI 自动化与真实数据检索质量验收
+- [ ] 大规模 FTS 异步构建、增量维护和性能压测
+- [ ] Query 标注集及 Vector / BM25 / Hybrid 基线对比
+
+**边界**：当前 FTS 构建为同步操作；keyword/hybrid 仅支持文本 Query。RRF 固定 k=60，尚未实现可配置权重和 Reranker。检索评测提供指标计算函数，尚未提供标注工作台。
+
 ## 三、阶段 P1：数据资产产品化
 
 - [ ] Tenant / Workspace / Project 资源模型
@@ -105,7 +122,7 @@
 
 - [ ] 文本、图片、音频、视频 Embedding Provider SPI
 - [ ] 图文跨模态检索
-- [ ] 全文索引、向量检索和混合排序
+- [x] 图片模态全文索引、向量检索和 RRF 混合排序（首个切片）
 - [ ] Metadata Filter DSL 与检索结果解释
 - [ ] 视频帧、音视频片段和时间范围检索
 - [ ] 多模态资产浏览器
