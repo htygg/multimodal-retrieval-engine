@@ -20,7 +20,7 @@ type Hit = {
   id: string; filename: string; scene: string; tags: string[]; caption: string;
   width: number; height: number; similarity?: number; color_similarity?: number; spatial_similarity?: number;
   semantic_score?: number; semantic_distance?: number; retrieval_mode?: string;
-  fusion_score?: number; retrieval_sources?: string[]; source_ranks?: Record<string, number>;
+  fusion_score?: number; full_text_score?: number; retrieval_sources?: string[]; source_ranks?: Record<string, number>;
 };
 const root = "/api/v1/datasets";
 
@@ -519,6 +519,16 @@ export default function Assets() {
                           <Typography.Text type="secondary" style={{ fontSize: 11 }}>
                             RRF 融合分 {item.fusion_score.toFixed(5)}
                           </Typography.Text>
+                          {item.semantic_score !== undefined && (
+                            <Typography.Text type="secondary" style={{ fontSize: 10 }}>
+                              向量分 {item.semantic_score.toFixed(4)}
+                            </Typography.Text>
+                          )}
+                          {item.full_text_score !== undefined && (
+                            <Typography.Text type="secondary" style={{ fontSize: 10 }}>
+                              BM25 分 {item.full_text_score.toFixed(4)}
+                            </Typography.Text>
+                          )}
                           <div>{(item.retrieval_sources || []).map((source) => (
                             <Tag key={source} color={source === "vector" ? "blue" : "green"}>
                               {source === "vector" ? "语义召回" : source === "full_text" ? "全文召回" : source}
