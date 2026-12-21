@@ -17,6 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.config import get_settings
 from app.services.embeddings import EmbeddingProviderError, get_embedding_provider
+from app.services.hybrid_search import reciprocal_rank_fusion
 from app.services.index_jobs import (
     create_job,
     ensure_job_schema,
@@ -677,6 +678,82 @@ def retry_semantic_index_job(
     return result
 
 
+@router.get("/{dataset_id}/fts-index")
+def fts_index_status(
+    dataset_id: str, images=Depends(table), db=Depends(catalog)
+):
+    row = db.execute(
+        """SELECT table_name,fields_json,indexed_count,table_version,is_stale,updated_at
+        FROM fts_indexes WHERE dataset_id=?""",
+        (dataset_id,),
+    ).fetchone()
+    current_version = images.version
+    ready = bool(
+        row
+        and not row["is_stale"]
+        and row["indexed_count"] == images.count_rows()
+        and row["table_version"] == current_version
+    )
+    return {
+        "ready": ready,
+        "configured": row is not None,
+        "fields": json.loads(row["fields_json"]) if row else [],
+        "indexed_count": row["indexed_count"] if row else 0,
+        "total_count": images.count_rows(),
+        "table_version": row["table_version"] if row else None,
+        "current_version": current_version,
+        "needs_rebuild": bool(row and not ready),
+        "updated_at": row["updated_at"] if row else None,
+    }
+
+
+@router.post("/{dataset_id}/fts-index/rebuild")
+def rebuild_dataset_fts_index(
+    dataset_id: str, images=Depends(table), db=Depends(catalog)
+):
+    ensure_writable(dataset_id, db)
+    total_count = images.count_rows()
+    if total_count == 0:
+        raise HTTPException(409, "空数据集无需构建全文索引")
+    fields = ["filename", "scene", "caption"]
+    try:
+        for field in fields:
+            images.create_fts_index(field, replace=True)
+    except Exception as exc:
+        db.execute(
+            """INSERT INTO fts_indexes(
+            dataset_id,table_name,fields_json,indexed_count,table_version,is_stale)
+            VALUES(?,?,?,?,?,1)
+            ON CONFLICT(dataset_id) DO UPDATE SET
+            is_stale=1,updated_at=CURRENT_TIMESTAMP""",
+            (dataset_id, images.name, json.dumps(fields), 0, images.version),
+        )
+        db.commit()
+        raise HTTPException(500, f"全文索引构建失败：{exc}") from exc
+
+    db.execute(
+        """INSERT INTO fts_indexes(
+        dataset_id,table_name,fields_json,indexed_count,table_version,is_stale)
+        VALUES(?,?,?,?,?,0)
+        ON CONFLICT(dataset_id) DO UPDATE SET
+        table_name=excluded.table_name,fields_json=excluded.fields_json,
+        indexed_count=excluded.indexed_count,table_version=excluded.table_version,
+        is_stale=0,updated_at=CURRENT_TIMESTAMP""",
+        (
+            dataset_id, images.name, json.dumps(fields),
+            total_count, images.version,
+        ),
+    )
+    db.commit()
+    return {
+        "dataset_id": dataset_id,
+        "ready": True,
+        "indexed_count": total_count,
+        "fields": fields,
+        "table_version": images.version,
+    }
+
+
 @router.post("/{dataset_id}/search")
 def search(
     dataset_id: str,
@@ -684,14 +761,53 @@ def search(
     q: str = Form("", max_length=100),
     scene: str = Form("", max_length=80),
     tags: str = Form("", max_length=1000),
-    mode: str = Form("legacy", pattern="^(legacy|semantic)$"),
+    mode: str = Form("legacy", pattern="^(legacy|semantic|keyword|hybrid)$"),
     offset: int = Query(0, ge=0),
     limit: int = Query(24, ge=1, le=100),
     images=Depends(table),
     db=Depends(catalog),
 ):
-    if mode == "semantic":
-        if not file and not q.strip():
+    if mode in ("keyword", "hybrid"):
+        if file or not q.strip():
+            raise HTTPException(422, "关键词和混合检索需要提供文本查询，暂不支持上传图片")
+        fts = db.execute(
+            """SELECT indexed_count,table_version,is_stale FROM fts_indexes
+            WHERE dataset_id=?""",
+            (dataset_id,),
+        ).fetchone()
+        if (
+            fts is None
+            or fts["is_stale"]
+            or fts["indexed_count"] != images.count_rows()
+            or fts["table_version"] != images.version
+        ):
+            raise HTTPException(409, "全文索引尚未构建或已过期，请先构建/重建全文索引")
+
+    filters = []
+    if scene:
+        filters.append("scene = '" + scene.replace("'", "''") + "'")
+    if tags.strip():
+        for tag in [value.strip() for value in tags.split(",") if value.strip()][:10]:
+            filters.append("array_has(tags, '" + tag.replace("'", "''") + "')")
+    filter_expression = " AND ".join(filters)
+
+    if mode == "keyword":
+        candidate_limit = min(max(limit * 5, 50), 500)
+        lexical_query = images.search(q.strip(), query_type="fts")
+        if filter_expression:
+            lexical_query = lexical_query.where(filter_expression)
+        lexical_rows = lexical_query.limit(candidate_limit).to_list()
+        ranked = [{
+            key: row.get(key)
+            for key in ["id", "filename", "scene", "tags", "caption", "width", "height"]
+        } for row in lexical_rows]
+        results = reciprocal_rank_fusion({"full_text": ranked})
+        for item, row in zip(results, lexical_rows, strict=False):
+            item["tags"] = item.get("tags") or []
+        return results[offset:offset + limit]
+
+    if mode in ("semantic", "hybrid"):
+        if mode == "semantic" and not file and not q.strip():
             return []
         provider = get_embedding_provider()
         if provider is None:
@@ -699,7 +815,7 @@ def search(
         index = db.execute(
             "SELECT model,dimension,table_name,indexed_count,is_stale FROM semantic_indexes "
             "WHERE dataset_id=?",
-            (dataset_id or images.name.removeprefix(TABLE_PREFIX),),
+            (dataset_id,),
         ).fetchone()
         if index is None or index["indexed_count"] == 0:
             raise HTTPException(409, "当前数据集尚未构建语义索引，请先构建语义索引")
@@ -716,30 +832,42 @@ def search(
         except (EmbeddingProviderError, ValueError) as exc:
             raise HTTPException(502, f"语义查询向量生成失败：{exc}") from exc
 
+        candidate_limit = min(max(limit * 5, 50), 500)
         semantic_table = storage().open_table(index["table_name"])
-        filters = []
-        if scene:
-            filters.append("scene = '" + scene.replace("'", "''") + "'")
-        if tags.strip():
-            for tag in [value.strip() for value in tags.split(",") if value.strip()][:10]:
-                filters.append("array_has(tags, '" + tag.replace("'", "''") + "')")
-        query = semantic_table.search(query_vector)
-        if filters:
-            query = query.where(" AND ".join(filters))
-        rows = query.offset(offset).limit(limit).to_list()
-        results = []
-        for row in rows:
+        vector_query = semantic_table.search(query_vector)
+        if filter_expression:
+            vector_query = vector_query.where(filter_expression)
+        vector_rows = vector_query.limit(candidate_limit).to_list()
+        vector_ranked = []
+        for row in vector_rows:
             distance = float(row.get("_distance", 0.0))
-            results.append({
+            vector_ranked.append({
                 key: row.get(key)
                 for key in ["id", "filename", "scene", "tags", "caption", "width", "height"]
             } | {
-                "tags": row.get("tags") or [],
                 "semantic_distance": round(distance, 6),
                 "semantic_score": round(1.0 / (1.0 + max(distance, 0.0)), 6),
-                "retrieval_mode": "semantic",
             })
-        return results
+        if mode == "semantic":
+            return [
+                item | {"retrieval_mode": "semantic", "retrieval_sources": ["vector"]}
+                for item in vector_ranked[offset:offset + limit]
+            ]
+
+        lexical_query = images.search(q.strip(), query_type="fts")
+        if filter_expression:
+            lexical_query = lexical_query.where(filter_expression)
+        lexical_rows = lexical_query.limit(candidate_limit).to_list()
+        lexical_ranked = [{
+            key: row.get(key)
+            for key in ["id", "filename", "scene", "tags", "caption", "width", "height"]
+        } for row in lexical_rows]
+
+        fused = reciprocal_rank_fusion({
+            "vector": vector_ranked,
+            "full_text": lexical_ranked,
+        })
+        return fused[offset:offset + limit]
 
     reference_vector = decode(file)[2] if file else None
     if reference_vector:
@@ -747,9 +875,6 @@ def search(
     else:
         query = images.search().select(columns)
 
-    filters = []
-    if scene:
-        filters.append("scene = '" + scene.replace("'", "''") + "'")
     if q.strip():
         value = q.strip().lower().replace("'", "''")
         filters.append(
@@ -760,13 +885,16 @@ def search(
             )
             + ")"
         )
-    if tags.strip():
-        selected_tags = [tag.strip() for tag in tags.split(",") if tag.strip()]
-        for tag in selected_tags[:10]:
-            safe_tag = tag.replace("'", "''")
-            filters.append(f"array_has(tags, '{safe_tag}')")
-    if filters:
-        query = query.where(" AND ".join(filters))
+    if filter_expression:
+        query = query.where(filter_expression)
+    if q.strip() and mode == "legacy":
+        value = q.strip().lower().replace("'", "''")
+        query = query.where(
+            "(" + " OR ".join(
+                f"strpos(lower({field}), '{value}') > 0"
+                for field in ["filename", "caption", "scene"]
+            ) + ")"
+        )
 
     rows = query.offset(offset).limit(limit).to_list()
     results = []
@@ -778,6 +906,7 @@ def search(
             item["distance"] = round(_distance(reference_vector, row["vector"]), 5)
         results.append(item)
     return results
+
 
 @router.patch("/{dataset_id}/images/{key}")
 def update_image(
