@@ -34,8 +34,7 @@ def reciprocal_rank_fusion(
             seen.add(item_id)
             scores[item_id] += weight / (k + rank)
             ranks[item_id][channel] = rank
-            if item_id not in documents:
-                documents[item_id] = dict(row)
+            documents[item_id] = documents.get(item_id, {}) | dict(row)
 
     fused = []
     for item_id, score in scores.items():
