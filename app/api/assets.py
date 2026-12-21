@@ -771,8 +771,10 @@ def search(
     db=Depends(catalog),
 ):
     if mode in ("keyword", "hybrid"):
-        if file or not q.strip():
-            raise HTTPException(422, "关键词和混合检索需要提供文本查询，暂不支持上传图片")
+        if file:
+            raise HTTPException(422, "关键词和混合检索暂不支持上传图片")
+        if not q.strip():
+            return []
         fts = db.execute(
             """SELECT indexed_count,table_version,is_stale FROM fts_indexes
             WHERE dataset_id=?""",
