@@ -246,6 +246,28 @@ Search 请求仍使用 multipart/form-data：
 
 后续应维护人工标注的 Query / Relevant Asset 集合，分别对比 BM25、Vector、Hybrid 的指标，不能仅凭 UI 观感调参。
 
+提供命令行评测脚本 `scripts/evaluate_retrieval.py`。准备 JSONL 标注文件，每行包含 query_id、query 和 relevance（资产 ID 到相关性等级的映射，或相关资产 ID 列表）：
+
+```json
+{"query_id":"q1","query":"夜间道路上的行人","relevance":{"<asset-id-1>":2,"<asset-id-2>":1}}
+{"query_id":"q2","query":"红色挖掘机","relevance":["<asset-id-3>"]}
+```
+
+运行方式：
+
+```bash
+python scripts/evaluate_retrieval.py \
+  --base-url http://127.0.0.1:8000 \
+  --dataset-id <DATASET_ID> \
+  --judgments ./retrieval-judgments.jsonl \
+  --modes keyword,semantic,hybrid \
+  --k 10 \
+  --output ./retrieval-report.json
+```
+
+语义和混合模式要求 Embedding Provider 已配置且语义索引就绪；关键词和混合模式要求全文索引就绪。各模式使用同一份 Query / qrels，便于横向比较。
+
+
 ### 当前限制与下一步
 
 - 当前 FTS 索引构建为同步操作，适合小规模数据集验证；大规模数据集需改为持久化异步索引任务。
