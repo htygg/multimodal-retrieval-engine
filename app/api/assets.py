@@ -11,8 +11,8 @@ from uuid import uuid4
 
 import lancedb
 import pyarrow as pa
-from lancedb.index import FTS
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, Response, UploadFile
+from lancedb.index import FTS
 from PIL import Image, ImageOps
 from pydantic import BaseModel, ConfigDict, Field
 
