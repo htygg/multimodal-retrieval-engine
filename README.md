@@ -92,6 +92,7 @@ npm run dev -- --host 127.0.0.1
 - `GET /api/v1/datasets/tables/{table_id}`、`PATCH /api/v1/datasets/tables/{table_id}`
 - `GET /api/v1/datasets/tables/{table_id}/schemas`、`POST /api/v1/datasets/tables/{table_id}/schemas`
 - `GET /api/v1/datasets/tables/{table_id}/schemas/{version}`
+- `GET /api/v1/datasets/tables/{table_id}/schemas/compatibility?from_version=1&to_version=2`
 - `GET /api/v1/collections`
 - `POST /api/v1/collections/{name}`
 - `POST /api/v1/collections/{name}/records`
