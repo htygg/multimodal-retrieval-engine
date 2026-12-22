@@ -17,6 +17,15 @@ type SchemaVersion = {
   id: string; version: number; fields: SchemaField[];
   change_note: string; created_at?: string;
 };
+type CompatibilityResult = {
+  compatible: boolean;
+  breaking_change_count: number;
+  manual_review_count: number;
+  changes: Array<{
+    field: string; change: string; breaking: boolean;
+    message: string; manual_review?: boolean;
+  }>;
+};
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, init);
@@ -31,6 +40,7 @@ export default function DatasetTableSchemaPanel({ datasetId }: { datasetId: stri
   const [tables, setTables] = useState<TableItem[]>([]);
   const [selectedId, setSelectedId] = useState<string>();
   const [schemas, setSchemas] = useState<SchemaVersion[]>([]);
+  const [compatibility, setCompatibility] = useState<CompatibilityResult>();
   const [tableOpen, setTableOpen] = useState(false);
   const [schemaOpen, setSchemaOpen] = useState(false);
   const [schemaText, setSchemaText] = useState('[\n  { "name": "asset_id", "type": "string", "required": true }\n]');
@@ -77,6 +87,21 @@ export default function DatasetTableSchemaPanel({ datasetId }: { datasetId: stri
       .catch((error) => message.error(error instanceof Error ? error.message : String(error)));
     return () => { active = false; };
   }, [selectedId]);
+
+  async function analyzeCompatibility() {
+    if (!selected || schemas.length < 2) return;
+    try {
+      const from = schemas[1].version;
+      const to = schemas[0].version;
+      const result = await request<CompatibilityResult>(
+        "/api/v1/datasets/tables/" + selected.id +
+        "/schemas/compatibility?from_version=" + from + "&to_version=" + to,
+      );
+      setCompatibility(result);
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : String(error));
+    }
+  }
 
   async function createTable() {
     try {
@@ -212,7 +237,35 @@ export default function DatasetTableSchemaPanel({ datasetId }: { datasetId: stri
               ]}
             />
           : <Empty description="尚未创建 Schema 版本" />}
-        <Typography.Title level={5} style={{ margin: "12px 0 0" }}>版本历史</Typography.Title>
+        <Space style={{ marginTop: 16 }}>
+          <Typography.Title level={5} style={{ margin: 0 }}>版本历史</Typography.Title>
+          <Button size="small" disabled={schemas.length < 2} onClick={() => void analyzeCompatibility()}>
+            分析最新版本兼容性
+          </Button>
+        </Space>
+        {compatibility && (
+          <>
+            <Alert
+              type={compatibility.compatible ? (compatibility.manual_review_count ? "warning" : "success") : "error"}
+              showIcon
+              message={compatibility.compatible ? "未发现明确的破坏性变更" : "检测到破坏性 Schema 变更"}
+              description={"破坏性变更 " + compatibility.breaking_change_count + " 项 · 需人工复核 " + compatibility.manual_review_count + " 项"}
+              style={{ marginTop: 12 }}
+            />
+            <Table
+              rowKey={(row) => row.field + row.change}
+              size="small"
+              pagination={false}
+              dataSource={compatibility.changes}
+              columns={[
+                { title: "字段", dataIndex: "field" },
+                { title: "变更类型", dataIndex: "change" },
+                { title: "影响", dataIndex: "breaking", render: (value) => value ? <Tag color="error">破坏性</Tag> : <Tag color="success">兼容 / 提示</Tag> },
+                { title: "说明", dataIndex: "message" },
+              ]}
+            />
+          </>
+        )}
         <Table
           rowKey="id"
           size="small"
