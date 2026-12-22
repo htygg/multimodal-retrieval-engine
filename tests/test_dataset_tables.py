@@ -1,3 +1,5 @@
+import sqlite3
+
 from fastapi.testclient import TestClient
 
 from app.core.config import get_settings
@@ -128,3 +130,43 @@ def test_table_endpoints_return_not_found_for_unknown_dataset(tmp_path, monkeypa
             ).status_code
             == 404
         )
+
+
+
+def test_dataset_delete_cascades_logical_tables_and_schema_versions(tmp_path, monkeypatch):
+    monkeypatch.setattr(get_settings(), "asset_root", str(tmp_path))
+    with TestClient(create_app()) as client:
+        dataset = client.post(
+            "/api/v1/datasets",
+            json={"project": "cascade-test", "name": "to-delete"},
+        )
+        assert dataset.status_code == 201, dataset.text
+        dataset_id = dataset.json()["id"]
+        created_table = client.post(
+            f"/api/v1/datasets/{dataset_id}/tables",
+            json={"name": "media_assets"},
+        )
+        assert created_table.status_code == 201, created_table.text
+        table_id = created_table.json()["id"]
+
+        schema = client.post(
+            f"/api/v1/datasets/tables/{table_id}/schemas",
+            json={
+                "expected_version": 0,
+                "fields": [{"name": "asset_id", "type": "string", "required": True}],
+            },
+        )
+        assert schema.status_code == 201, schema.text
+
+        deleted = client.delete(f"/api/v1/datasets/{dataset_id}")
+        assert deleted.status_code == 204
+        assert client.get(f"/api/v1/datasets/{dataset_id}/tables").status_code == 404
+        assert client.get(f"/api/v1/datasets/tables/{table_id}").status_code == 404
+
+    with sqlite3.connect(tmp_path / "catalog.sqlite") as db:
+        assert db.execute(
+            "SELECT COUNT(*) FROM dataset_tables WHERE dataset_id=?", (dataset_id,)
+        ).fetchone()[0] == 0
+        assert db.execute(
+            "SELECT COUNT(*) FROM schema_definitions WHERE table_id=?", (table_id,)
+        ).fetchone()[0] == 0
