@@ -1,0 +1,130 @@
+from fastapi.testclient import TestClient
+
+from app.core.config import get_settings
+from app.main import create_app
+
+
+def test_dataset_table_and_schema_version_lifecycle(tmp_path, monkeypatch):
+    monkeypatch.setattr(get_settings(), "asset_root", str(tmp_path))
+    with TestClient(create_app()) as client:
+        dataset = client.post(
+            "/api/v1/datasets",
+            json={"project": "schema-test", "name": "traffic"},
+        )
+        assert dataset.status_code == 201, dataset.text
+        dataset_id = dataset.json()["id"]
+        base = f"/api/v1/datasets/{dataset_id}/tables"
+
+        created = client.post(
+            base,
+            json={
+                "name": "media_assets",
+                "display_name": "媒体资产",
+                "description": "图片与视频资产元数据",
+                "modality": "mixed",
+                "storage_table": "images_v3_traffic",
+            },
+        )
+        assert created.status_code == 201, created.text
+        table_id = created.json()["id"]
+        assert created.json()["display_name"] == "媒体资产"
+        assert client.post(base, json={"name": "media_assets"}).status_code == 409
+
+        listed = client.get(base)
+        assert listed.status_code == 200
+        assert listed.json()[0]["id"] == table_id
+        assert listed.json()[0]["latest_schema_version"] is None
+
+        schema_v1 = client.post(
+            f"/api/v1/datasets/tables/{table_id}/schemas",
+            json={
+                "expected_version": 0,
+                "change_note": "初始 Schema",
+                "fields": [
+                    {"name": "asset_id", "type": "string", "required": True},
+                    {"name": "modality", "type": "string", "required": True},
+                    {"name": "captured_at", "type": "timestamp"},
+                    {"name": "embedding", "type": "vector"},
+                ],
+            },
+        )
+        assert schema_v1.status_code == 201, schema_v1.text
+        assert schema_v1.json()["version"] == 1
+
+        schema_v2 = client.post(
+            f"/api/v1/datasets/tables/{table_id}/schemas",
+            json={
+                "expected_version": 1,
+                "change_note": "增加业务场景字段",
+                "fields": [
+                    {"name": "asset_id", "type": "string", "required": True},
+                    {"name": "modality", "type": "string", "required": True},
+                    {"name": "scene", "type": "string"},
+                ],
+            },
+        )
+        assert schema_v2.status_code == 201, schema_v2.text
+        assert schema_v2.json()["version"] == 2
+
+        stale_write = client.post(
+            f"/api/v1/datasets/tables/{table_id}/schemas",
+            json={
+                "expected_version": 1,
+                "fields": [{"name": "asset_id", "type": "string"}],
+            },
+        )
+        assert stale_write.status_code == 409
+
+        history = client.get(f"/api/v1/datasets/tables/{table_id}/schemas")
+        assert [item["version"] for item in history.json()] == [2, 1]
+        old_schema = client.get(
+            f"/api/v1/datasets/tables/{table_id}/schemas/1"
+        )
+        assert old_schema.status_code == 200
+        assert old_schema.json()["fields"][0]["name"] == "asset_id"
+
+
+def test_schema_rejects_duplicate_fields_and_unknown_types(tmp_path, monkeypatch):
+    monkeypatch.setattr(get_settings(), "asset_root", str(tmp_path))
+    with TestClient(create_app()) as client:
+        dataset = client.post(
+            "/api/v1/datasets", json={"project": "schema-test", "name": "invalid"}
+        ).json()
+        table = client.post(
+            f"/api/v1/datasets/{dataset['id']}/tables",
+            json={"name": "records"},
+        ).json()
+        endpoint = f"/api/v1/datasets/tables/{table['id']}/schemas"
+
+        duplicate = client.post(
+            endpoint,
+            json={
+                "expected_version": 0,
+                "fields": [
+                    {"name": "asset_id", "type": "string"},
+                    {"name": "asset_id", "type": "integer"},
+                ]
+            },
+        )
+        assert duplicate.status_code == 422
+
+        unknown_type = client.post(
+            endpoint,
+            json={
+                "expected_version": 0,
+                "fields": [{"name": "asset_id", "type": "varchar"}],
+            },
+        )
+        assert unknown_type.status_code == 422
+
+
+def test_table_endpoints_return_not_found_for_unknown_dataset(tmp_path, monkeypatch):
+    monkeypatch.setattr(get_settings(), "asset_root", str(tmp_path))
+    with TestClient(create_app()) as client:
+        assert client.get("/api/v1/datasets/missing/tables").status_code == 404
+        assert (
+            client.post(
+                "/api/v1/datasets/missing/tables", json={"name": "records"}
+            ).status_code
+            == 404
+        )
