@@ -127,6 +127,22 @@ def catalog():
             table_version INTEGER NOT NULL, is_stale INTEGER NOT NULL DEFAULT 0,
             updated_at TEXT DEFAULT CURRENT_TIMESTAMP)"""
         )
+        db.execute(
+            """CREATE TABLE IF NOT EXISTS dataset_tables(
+            id TEXT PRIMARY KEY, dataset_id TEXT NOT NULL, name TEXT NOT NULL,
+            display_name TEXT NOT NULL DEFAULT '', description TEXT NOT NULL DEFAULT '',
+            modality TEXT NOT NULL DEFAULT 'structured',
+            storage_table TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'active',
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP, updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE(dataset_id,name))"""
+        )
+        db.execute(
+            """CREATE TABLE IF NOT EXISTS schema_definitions(
+            id TEXT PRIMARY KEY, table_id TEXT NOT NULL, version INTEGER NOT NULL,
+            fields_json TEXT NOT NULL, change_note TEXT NOT NULL DEFAULT '',
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE(table_id,version))"""
+        )
         ensure_job_schema(db)
         stat_columns = {row["name"] for row in db.execute("PRAGMA table_info(dataset_stats)")}
         if "scene_counts_json" not in stat_columns:
@@ -377,6 +393,12 @@ def delete_dataset(dataset_id: str, db=Depends(catalog)):
     db.execute("DELETE FROM fts_indexes WHERE dataset_id=?", (dataset_id,))
     db.execute("DELETE FROM dataset_tags WHERE dataset_id=?", (dataset_id,))
     db.execute("DELETE FROM dataset_stats WHERE dataset_id=?", (dataset_id,))
+    db.execute(
+        """DELETE FROM schema_definitions WHERE table_id IN
+        (SELECT id FROM dataset_tables WHERE dataset_id=?)""",
+        (dataset_id,),
+    )
+    db.execute("DELETE FROM dataset_tables WHERE dataset_id=?", (dataset_id,))
     db.execute("DELETE FROM datasets WHERE id=?", (dataset_id,))
     db.commit()
     return Response(status_code=204)
