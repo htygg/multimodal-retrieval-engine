@@ -4,6 +4,7 @@ from fastapi import FastAPI
 
 from app.api.assets import catalog
 from app.api.assets import router as assets_router
+from app.api.dataset_tables import router as dataset_tables_router
 from app.api.routes import router
 from app.core.config import get_settings
 from app.services.index_jobs import SemanticIndexWorker
@@ -37,6 +38,7 @@ def create_app() -> FastAPI:
     )
     application.include_router(router, prefix=settings.api_v1_prefix)
     application.include_router(assets_router, prefix=settings.api_v1_prefix)
+    application.include_router(dataset_tables_router, prefix=settings.api_v1_prefix)
     return application
 
 
