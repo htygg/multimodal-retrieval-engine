@@ -57,7 +57,7 @@
 - [x] API 自动化测试覆盖表生命周期、Schema 版本和冲突场景
 - [ ] CI 全量验证与真实 Catalog 数据迁移验收
 - [x] 数据集详情页新增逻辑表与 Schema 管理页签，接入真实 API（JSON Schema 编辑）
-- [ ] Dataset 删除时关联逻辑表和 Schema 元数据的级联清理策略
+- [x] Dataset 删除时级联清理逻辑表和 Schema 元数据
 
 **边界**：本切片仅建立平台元数据目录，不创建或变更物理 LanceDB Table，不代表动态 Schema 已约束现有图片写入。Schema 版本当前为追加式定义，尚未提供字段兼容性分析、迁移执行和数据快照。
 
