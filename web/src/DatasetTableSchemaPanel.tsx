@@ -77,6 +77,7 @@ export default function DatasetTableSchemaPanel({ datasetId }: { datasetId: stri
   }, [datasetId]);
 
   useEffect(() => {
+    setCompatibility(undefined);
     if (!selectedId) {
       setSchemas([]);
       return;
