@@ -3,6 +3,7 @@ import {
   Alert, Descriptions, Drawer, Empty, Space, Spin, Statistic, Table, Tabs, Tag, Typography,
 } from "antd";
 import type { ColumnsType } from "antd/es/table";
+import DatasetTableSchemaPanel from "./DatasetTableSchemaPanel";
 
 type DatasetSummary = {
   id: string; project: string; name: string; description?: string; owner?: string;
@@ -100,7 +101,7 @@ export default function DatasetDetailDrawer({
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(150px,1fr))", gap: 12, marginBottom: 20 }}>
             <Statistic title="样本数" value={detail.count} />
             <Statistic title="业务场景数" value={detail.partition_count} />
-            <Statistic title="数据表数" value={1} />
+            <Statistic title="物理表数" value={1} />
             <Statistic title="原始图片容量" value={formatBytes(dataset.storage_bytes)} />
           </div>
           <Tabs
@@ -120,14 +121,19 @@ export default function DatasetDetailDrawer({
                 </Descriptions>,
               },
               {
-                key: "tables", label: "数据表", children: <>
+                key: "logical-catalog",
+                label: "逻辑表与 Schema",
+                children: <DatasetTableSchemaPanel datasetId={dataset.id} />,
+              },
+              {
+                key: "tables", label: "物理存储表", children: <>
                   <Alert type="info" showIcon message="当前版本每个图片数据集对应一张 LanceDB 物理表。这里展示实际存在的表，不展示尚未建设的逻辑表。" style={{ marginBottom: 12 }} />
                   <Table rowKey="key" size="small" pagination={false} dataSource={tableRows} columns={tableColumns} />
                 </>,
               },
               {
-                key: "schema", label: "Schema / 字段", children: <>
-                  <Alert type="info" showIcon message="以下字段来自当前 LanceDB 表的真实 Arrow Schema。业务字段动态建模、多表关联和 Schema 版本管理尚未实现。" style={{ marginBottom: 12 }} />
+                key: "schema", label: "物理字段", children: <>
+                  <Alert type="info" showIcon message="以下字段来自当前 LanceDB 表的真实 Arrow Schema；逻辑 Schema 的定义和版本管理请在“逻辑表与 Schema”页签中操作。" style={{ marginBottom: 12 }} />
                   <Table rowKey="field" size="small" pagination={false} dataSource={fieldRows} columns={fieldColumns} />
                 </>,
               },
