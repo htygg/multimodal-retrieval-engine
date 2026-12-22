@@ -7,7 +7,7 @@ import json
 import re
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.api.assets import catalog
@@ -281,6 +281,99 @@ def create_schema_version(table_id: str, data: SchemaCreate, db=Depends(catalog)
         "change_note": data.change_note,
     }
 
+
+
+def _compare_schema_fields(source_fields: list[dict], target_fields: list[dict]) -> dict:
+    source = {item["name"]: item for item in source_fields}
+    target = {item["name"]: item for item in target_fields}
+    changes = []
+
+    for name in sorted(source.keys() - target.keys()):
+        changes.append({
+            "field": name,
+            "change": "removed",
+            "breaking": True,
+            "message": "目标版本删除了已有字段",
+        })
+
+    for name in sorted(target.keys() - source.keys()):
+        field = target[name]
+        breaking = bool(field.get("required") and field.get("default") is None)
+        changes.append({
+            "field": name,
+            "change": "added",
+            "breaking": breaking,
+            "message": (
+                "新增必填字段且未提供默认值，旧数据无法满足新定义"
+                if breaking else "新增可选字段或提供了默认值"
+            ),
+        })
+
+    for name in sorted(source.keys() & target.keys()):
+        old = source[name]
+        new = target[name]
+        if old.get("type") != new.get("type"):
+            widening = old.get("type") == "integer" and new.get("type") == "float"
+            changes.append({
+                "field": name,
+                "change": "type_changed",
+                "breaking": not widening,
+                "message": (
+                    "整数到浮点数属于安全扩宽"
+                    if widening else "字段类型变化需要数据迁移或重新校验"
+                ),
+            })
+        if not old.get("required") and new.get("required") and new.get("default") is None:
+            changes.append({
+                "field": name,
+                "change": "required_tightened",
+                "breaking": True,
+                "message": "字段由可选改为必填且没有默认值",
+            })
+        if old.get("constraints", {}) != new.get("constraints", {}):
+            changes.append({
+                "field": name,
+                "change": "constraints_changed",
+                "breaking": False,
+                "message": "字段约束发生变化，需结合实际数据评估",
+                "manual_review": True,
+            })
+
+    breaking_count = sum(1 for item in changes if item["breaking"])
+    review_count = sum(1 for item in changes if item.get("manual_review"))
+    return {
+        "compatible": breaking_count == 0,
+        "breaking_change_count": breaking_count,
+        "manual_review_count": review_count,
+        "changes": changes,
+    }
+
+
+@router.get("/tables/{table_id}/schemas/compatibility")
+def compare_schema_compatibility(
+    table_id: str,
+    from_version: int = Query(ge=1),
+    to_version: int = Query(ge=1),
+    db=Depends(catalog),
+):
+    _ensure_catalog(db)
+    _table_or_404(db, table_id)
+    if from_version == to_version:
+        raise HTTPException(422, "源版本和目标版本不能相同")
+    versions = db.execute(
+        """SELECT version,fields_json FROM schema_definitions
+        WHERE table_id=? AND version IN (?,?)""",
+        (table_id, from_version, to_version),
+    ).fetchall()
+    by_version = {row["version"]: json.loads(row["fields_json"]) for row in versions}
+    if from_version not in by_version or to_version not in by_version:
+        raise HTTPException(404, "指定的 Schema 版本不存在")
+    return {
+        "table_id": table_id,
+        "from_version": from_version,
+        "to_version": to_version,
+        **_compare_schema_fields(by_version[from_version], by_version[to_version]),
+    }
 
 @router.get("/tables/{table_id}/schemas/{version}")
 def get_schema_version(table_id: str, version: int, db=Depends(catalog)):
