@@ -17,17 +17,29 @@ router = APIRouter(prefix="/datasets", tags=["Dataset tables and schemas"])
 TABLE_NAME = re.compile(r"^[a-z][a-z0-9_]{1,62}$")
 FIELD_NAME = re.compile(r"^[a-z][a-z0-9_]{0,62}$")
 FIELD_TYPES = {
-    "string", "text", "integer", "float", "boolean", "timestamp",
-    "date", "json", "binary", "vector",
+    "string",
+    "text",
+    "integer",
+    "float",
+    "boolean",
+    "timestamp",
+    "date",
+    "json",
+    "binary",
+    "vector",
 }
 
 
 class DatasetTableCreate(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
+
     name: str = Field(min_length=2, max_length=63)
     display_name: str = Field(default="", max_length=100)
     description: str = Field(default="", max_length=500)
-    modality: str = Field(default="structured", pattern="^(image|video|audio|text|structured|mixed)$")
+    modality: str = Field(
+        default="structured",
+        pattern="^(image|video|audio|text|structured|mixed)$",
+    )
     storage_table: str = Field(default="", max_length=200)
 
     @field_validator("name")
@@ -40,14 +52,19 @@ class DatasetTableCreate(BaseModel):
 
 class DatasetTableUpdate(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
+
     display_name: str | None = Field(default=None, max_length=100)
     description: str | None = Field(default=None, max_length=500)
-    modality: str | None = Field(default=None, pattern="^(image|video|audio|text|structured|mixed)$")
+    modality: str | None = Field(
+        default=None,
+        pattern="^(image|video|audio|text|structured|mixed)$",
+    )
     status: str | None = Field(default=None, pattern="^(active|archived)$")
 
 
 class SchemaField(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
+
     name: str = Field(min_length=1, max_length=63)
     type: str
     required: bool = False
@@ -72,9 +89,10 @@ class SchemaField(BaseModel):
 
 class SchemaCreate(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
+
     fields: list[SchemaField] = Field(min_length=1, max_length=256)
     change_note: str = Field(default="", max_length=500)
-    expected_version: int | None = Field(default=None, ge=1)
+    expected_version: int | None = Field(default=None, ge=0)
 
     @field_validator("fields")
     @classmethod
@@ -105,7 +123,10 @@ def _ensure_catalog(db) -> None:
 
 
 def _dataset_exists(db, dataset_id: str) -> bool:
-    return db.execute("SELECT 1 FROM datasets WHERE id=?", (dataset_id,)).fetchone() is not None
+    return (
+        db.execute("SELECT 1 FROM datasets WHERE id=?", (dataset_id,)).fetchone()
+        is not None
+    )
 
 
 def _table_or_404(db, table_id: str):
@@ -158,8 +179,15 @@ def create_dataset_table(dataset_id: str, data: DatasetTableCreate, db=Depends(c
             """INSERT INTO dataset_tables(
             id,dataset_id,name,display_name,description,modality,storage_table)
             VALUES(?,?,?,?,?,?,?)""",
-            (table_id, dataset_id, data.name, data.display_name or data.name,
-             data.description, data.modality, data.storage_table),
+            (
+                table_id,
+                dataset_id,
+                data.name,
+                data.display_name or data.name,
+                data.description,
+                data.modality,
+                data.storage_table,
+            ),
         )
         db.commit()
     except Exception as exc:
@@ -167,8 +195,13 @@ def create_dataset_table(dataset_id: str, data: DatasetTableCreate, db=Depends(c
         if "UNIQUE constraint failed" in str(exc):
             raise HTTPException(409, "该数据集下已存在同名数据表") from exc
         raise
-    return {"id": table_id, "dataset_id": dataset_id, **data.model_dump(),
-            "display_name": data.display_name or data.name, "status": "active"}
+    return {
+        "id": table_id,
+        "dataset_id": dataset_id,
+        **data.model_dump(),
+        "display_name": data.display_name or data.name,
+        "status": "active",
+    }
 
 
 @router.get("/tables/{table_id}")
@@ -221,7 +254,8 @@ def create_schema_version(table_id: str, data: SchemaCreate, db=Depends(catalog)
     current_version = latest or 0
     if data.expected_version is not None and data.expected_version != current_version:
         raise HTTPException(
-            409, f"Schema 版本已变化，当前版本为 {current_version}，请刷新后重试"
+            409,
+            f"Schema 版本已变化，当前版本为 {current_version}，请刷新后重试",
         )
     version = current_version + 1
     schema_id = str(uuid4())
@@ -229,13 +263,21 @@ def create_schema_version(table_id: str, data: SchemaCreate, db=Depends(catalog)
     db.execute(
         """INSERT INTO schema_definitions(
         id,table_id,version,fields_json,change_note) VALUES(?,?,?,?,?)""",
-        (schema_id, table_id, version,
-         json.dumps(fields, ensure_ascii=False), data.change_note),
+        (
+            schema_id,
+            table_id,
+            version,
+            json.dumps(fields, ensure_ascii=False),
+            data.change_note,
+        ),
     )
     db.commit()
     return {
-        "id": schema_id, "table_id": table_id, "version": version,
-        "fields": fields, "change_note": data.change_note,
+        "id": schema_id,
+        "table_id": table_id,
+        "version": version,
+        "fields": fields,
+        "change_note": data.change_note,
     }
 
 
