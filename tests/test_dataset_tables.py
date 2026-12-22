@@ -170,3 +170,80 @@ def test_dataset_delete_cascades_logical_tables_and_schema_versions(tmp_path, mo
         assert db.execute(
             "SELECT COUNT(*) FROM schema_definitions WHERE table_id=?", (table_id,)
         ).fetchone()[0] == 0
+
+
+
+def test_schema_compatibility_analysis_reports_safe_and_breaking_changes(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setattr(get_settings(), "asset_root", str(tmp_path))
+    with TestClient(create_app()) as client:
+        dataset = client.post(
+            "/api/v1/datasets",
+            json={"project": "compat-test", "name": "schema-evolution"},
+        ).json()
+        table = client.post(
+            f"/api/v1/datasets/{dataset['id']}/tables",
+            json={"name": "media_assets"},
+        ).json()
+        endpoint = f"/api/v1/datasets/tables/{table['id']}/schemas"
+
+        v1 = client.post(
+            endpoint,
+            json={
+                "expected_version": 0,
+                "fields": [
+                    {"name": "asset_id", "type": "string", "required": True},
+                    {"name": "score", "type": "integer"},
+                ],
+            },
+        )
+        assert v1.status_code == 201, v1.text
+
+        v2 = client.post(
+            endpoint,
+            json={
+                "expected_version": 1,
+                "fields": [
+                    {"name": "asset_id", "type": "string", "required": True},
+                    {"name": "score", "type": "float"},
+                    {"name": "caption", "type": "string"},
+                ],
+            },
+        )
+        assert v2.status_code == 201, v2.text
+
+        compatible = client.get(
+            f"{endpoint}/compatibility?from_version=1&to_version=2"
+        )
+        assert compatible.status_code == 200, compatible.text
+        assert compatible.json()["compatible"] is True
+        assert compatible.json()["breaking_change_count"] == 0
+        assert {item["change"] for item in compatible.json()["changes"]} == {
+            "type_changed",
+            "added",
+        }
+
+        v3 = client.post(
+            endpoint,
+            json={
+                "expected_version": 2,
+                "fields": [
+                    {"name": "asset_id", "type": "boolean", "required": True},
+                    {"name": "new_required", "type": "string", "required": True},
+                ],
+            },
+        )
+        assert v3.status_code == 201, v3.text
+
+        incompatible = client.get(
+            f"{endpoint}/compatibility?from_version=2&to_version=3"
+        )
+        assert incompatible.status_code == 200, incompatible.text
+        assert incompatible.json()["compatible"] is False
+        assert incompatible.json()["breaking_change_count"] >= 3
+
+        missing = client.get(
+            f"{endpoint}/compatibility?from_version=1&to_version=99"
+        )
+        assert missing.status_code == 404
