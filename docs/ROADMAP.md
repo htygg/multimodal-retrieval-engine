@@ -54,6 +54,7 @@
 - [x] Schema 版本递增、历史版本读取和变更说明
 - [x] 基于 expected_version 的乐观并发控制，避免旧版本覆盖新版本
 - [x] 字段命名、字段类型和重复字段校验
+- [x] Schema 版本兼容性分析：字段新增、删除、类型变化和必填约束
 - [x] API 自动化测试覆盖表生命周期、Schema 版本和冲突场景
 - [ ] CI 全量验证与真实 Catalog 数据迁移验收
 - [x] 数据集详情页新增逻辑表与 Schema 管理页签，接入真实 API（JSON Schema 编辑）
@@ -114,7 +115,8 @@
 - [x] DatasetTable 基础元数据目录与 CRUD API
 - [x] SchemaDefinition 追加式版本管理 API
 - [ ] Dataset 多表与底层物理表映射治理
-- [ ] Schema 字段兼容性分析、迁移计划和数据校验
+- [x] Schema 字段兼容性分析 API
+- [ ] Schema 迁移计划和实际数据校验
 - [ ] ER 关系定义和可视化
 - [ ] 业务逻辑分区定义及统计
 - [ ] DatasetVersion 与底层数据快照关联
