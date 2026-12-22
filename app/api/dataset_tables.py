@@ -92,7 +92,7 @@ class SchemaCreate(BaseModel):
 
     fields: list[SchemaField] = Field(min_length=1, max_length=256)
     change_note: str = Field(default="", max_length=500)
-    expected_version: int | None = Field(default=None, ge=0)
+    expected_version: int = Field(ge=0)
 
     @field_validator("fields")
     @classmethod
@@ -208,6 +208,7 @@ def create_dataset_table(dataset_id: str, data: DatasetTableCreate, db=Depends(c
 def get_dataset_table(table_id: str, db=Depends(catalog)):
     _ensure_catalog(db)
     row = _table_or_404(db, table_id)
+    db.execute("BEGIN IMMEDIATE")
     latest = db.execute(
         "SELECT MAX(version) AS version FROM schema_definitions WHERE table_id=?",
         (table_id,),
@@ -252,7 +253,7 @@ def create_schema_version(table_id: str, data: SchemaCreate, db=Depends(catalog)
         (table_id,),
     ).fetchone()["version"]
     current_version = latest or 0
-    if data.expected_version is not None and data.expected_version != current_version:
+    if data.expected_version != current_version:
         raise HTTPException(
             409,
             f"Schema 版本已变化，当前版本为 {current_version}，请刷新后重试",
