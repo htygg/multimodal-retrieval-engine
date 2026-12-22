@@ -99,6 +99,7 @@ def test_schema_rejects_duplicate_fields_and_unknown_types(tmp_path, monkeypatch
         duplicate = client.post(
             endpoint,
             json={
+                "expected_version": 0,
                 "fields": [
                     {"name": "asset_id", "type": "string"},
                     {"name": "asset_id", "type": "integer"},
@@ -109,7 +110,10 @@ def test_schema_rejects_duplicate_fields_and_unknown_types(tmp_path, monkeypatch
 
         unknown_type = client.post(
             endpoint,
-            json={"fields": [{"name": "asset_id", "type": "varchar"}]},
+            json={
+                "expected_version": 0,
+                "fields": [{"name": "asset_id", "type": "varchar"}],
+            },
         )
         assert unknown_type.status_code == 422
 
