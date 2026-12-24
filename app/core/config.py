@@ -19,6 +19,14 @@ class Settings(BaseSettings):
     semantic_embedding_model: str = "tongyi-embedding-vision-plus"
     semantic_embedding_dimension: int = 1152
     semantic_embedding_timeout: float = 45.0
+    reranker_enabled: bool = False
+    reranker_provider: str = "http_json"
+    reranker_endpoint: str = ""
+    reranker_api_key: str = ""
+    reranker_model: str = "Qwen/Qwen3-VL-Reranker-2B"
+    reranker_timeout: float = 60.0
+    reranker_max_candidates: int = 50
+    reranker_instruction: str = "Retrieve images relevant to the user's query."
 
 
 @lru_cache

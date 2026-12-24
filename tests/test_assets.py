@@ -438,3 +438,73 @@ def test_keyword_and_hybrid_search_with_fts_and_rrf(tmp_path, monkeypatch):
             path + "/search", data={"mode": "keyword", "q": "vehicle"}
         )
         assert stale.status_code == 409
+
+
+def test_keyword_search_can_apply_multimodal_reranker(tmp_path, monkeypatch):
+    class FakeReranker:
+        model = "fake-reranker"
+        max_candidates = 20
+        instruction = "Find relevant images."
+
+        def __init__(self):
+            self.query = None
+            self.documents = None
+
+        def score(self, query, documents):
+            self.query = query
+            self.documents = documents
+            return [
+                0.99 if "person" in document["text"].lower() else 0.1
+                for document in documents
+            ]
+
+    reranker = FakeReranker()
+    monkeypatch.setattr(get_settings(), "asset_root", str(tmp_path))
+    monkeypatch.setattr(
+        "app.api.assets.get_reranker_provider", lambda: reranker
+    )
+    url = "/api/v1/datasets"
+
+    with TestClient(create_app()) as client:
+        created = client.post(url, json={"project": "rerank", "name": "traffic"})
+        assert created.status_code == 201, created.text
+        dataset_id = created.json()["id"]
+        path = url + "/" + dataset_id
+
+        car = client.post(
+            path + "/images",
+            files={"file": ("car.png", picture("red")["file"][1], "image/png")},
+            data={"scene": "vehicle", "caption": "road car"},
+        )
+        person = client.post(
+            path + "/images",
+            files={"file": ("person.png", picture("blue")["file"][1], "image/png")},
+            data={"scene": "pedestrian", "caption": "road person"},
+        )
+        assert car.status_code == 200 and person.status_code == 200
+        assert client.post(path + "/fts-index/rebuild").status_code == 200
+
+        status = client.get(path + "/reranker")
+        assert status.status_code == 200
+        assert status.json()["configured"] is True
+        assert status.json()["model"] == "fake-reranker"
+
+        response = client.post(
+            path + "/search",
+            data={"mode": "keyword", "q": "road", "rerank": "true"},
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()[0]["id"] == person.json()["id"]
+        assert response.json()[0]["rerank_applied"] is True
+        assert response.json()[0]["rerank_score"] == 0.99
+        assert response.json()[0]["rerank_rank"] == 1
+        assert reranker.query == {"text": "road"}
+        assert len(reranker.documents) == 2
+        assert all("image" in document for document in reranker.documents)
+
+        disabled = client.post(
+            path + "/search",
+            data={"mode": "keyword", "q": "road"},
+        )
+        assert disabled.status_code == 200
+        assert "rerank_applied" not in disabled.json()[0]

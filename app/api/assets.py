@@ -1,3 +1,4 @@
+import base64
 import hashlib
 import json
 import math
@@ -27,6 +28,7 @@ from app.services.index_jobs import (
     request_cancel,
     retry_job,
 )
+from app.services.rerankers import RerankerProviderError, get_reranker_provider
 
 router = APIRouter(prefix="/datasets", tags=["Image datasets"])
 write_lock = Lock()
@@ -602,6 +604,72 @@ def _embedding_image(raw: bytes) -> tuple[bytes, str]:
         raise HTTPException(422, "无法解析待生成语义向量的图片") from exc
 
 
+def _rerank_candidates(
+    query: dict[str, str],
+    candidates: list[dict],
+    images,
+    provider,
+) -> list[dict]:
+    """Rerank a bounded candidate prefix using image thumbnails and metadata."""
+    if not candidates:
+        return candidates
+    bounded = candidates[:provider.max_candidates]
+    image_ids = [
+        str(item["id"]) for item in bounded
+        if len(str(item.get("id", ""))) == 64
+        and all(char in "0123456789abcdef" for char in str(item["id"]))
+    ]
+    thumbnails = {}
+    if image_ids:
+        predicate = "id IN (" + ",".join("'" + image_id + "'" for image_id in image_ids) + ")"
+        rows = images.search().where(predicate).select(["id", "thumbnail"]).limit(
+            len(image_ids)
+        ).to_list()
+        thumbnails = {
+            row["id"]: row.get("thumbnail") for row in rows if row.get("thumbnail")
+        }
+
+    documents = []
+    for item in bounded:
+        parts = [
+            "Filename: " + str(item.get("filename") or ""),
+            "Scene: " + str(item.get("scene") or ""),
+            "Tags: " + ", ".join(item.get("tags") or []),
+            "Caption: " + str(item.get("caption") or ""),
+        ]
+        document = {"text": "\\n".join(part for part in parts if part.strip())}
+        thumbnail = thumbnails.get(str(item.get("id")))
+        if thumbnail:
+            document["image"] = (
+                "data:image/jpeg;base64," + base64.b64encode(thumbnail).decode("ascii")
+            )
+        documents.append(document)
+
+    scores = provider.score(query, documents)
+    if len(scores) != len(bounded):
+        raise RerankerProviderError("Reranker returned an unexpected score count")
+    reranked = [
+        item | {
+            "rerank_score": round(float(score), 6),
+            "rerank_rank": rank,
+            "rerank_model": provider.model,
+            "rerank_applied": True,
+        }
+        for rank, (item, score) in enumerate(
+            sorted(
+                zip(bounded, scores, strict=True),
+                key=lambda pair: -float(pair[1]),
+            ),
+            start=1,
+        )
+    ]
+    remaining = [
+        item | {"rerank_applied": False}
+        for item in candidates[provider.max_candidates:]
+    ]
+    return reranked + remaining
+
+
 @router.get("/{dataset_id}/semantic-index")
 def semantic_index_status(
     dataset_id: str, images=Depends(table), db=Depends(catalog)
@@ -786,6 +854,21 @@ def rebuild_dataset_fts_index(
     }
 
 
+@router.get("/{dataset_id}/reranker")
+def reranker_status(dataset_id: str, images=Depends(table)):
+    try:
+        provider = get_reranker_provider()
+    except RerankerProviderError as exc:
+        return {"enabled": True, "configured": False, "error": str(exc)}
+    return {
+        "enabled": provider is not None,
+        "configured": provider is not None,
+        "model": provider.model if provider else None,
+        "max_candidates": provider.max_candidates if provider else 0,
+        "instruction": provider.instruction if provider else None,
+    }
+
+
 @router.post("/{dataset_id}/search")
 def search(
     dataset_id: str,
@@ -794,6 +877,7 @@ def search(
     scene: str = Form("", max_length=80),
     tags: str = Form("", max_length=1000),
     mode: str = Form("legacy", pattern="^(legacy|semantic|keyword|hybrid)$"),
+    rerank: bool = Form(False),
     offset: int = Query(0, ge=0),
     limit: int = Query(24, ge=1, le=100),
     images=Depends(table),
@@ -825,6 +909,18 @@ def search(
             filters.append("array_has(tags, '" + tag.replace("'", "''") + "')")
     filter_expression = " AND ".join(filters)
 
+    if rerank and mode == "legacy":
+        raise HTTPException(422, "Reranker 仅支持语义、全文关键词和混合检索")
+
+    reranker = None
+    if rerank:
+        try:
+            reranker = get_reranker_provider()
+        except RerankerProviderError as exc:
+            raise HTTPException(503, f"Reranker 配置错误：{exc}") from exc
+        if reranker is None:
+            raise HTTPException(503, "Reranker 尚未启用，请配置 RERANKER_ENABLED 和推理服务地址")
+
     if mode == "keyword":
         candidate_limit = min(max(limit * 5, 50), 500)
         lexical_query = images.search(
@@ -842,6 +938,13 @@ def search(
             "full_text_score": round(float(row.get("_score", 0.0)), 6),
         } for row in lexical_rows]
         results = reciprocal_rank_fusion({"full_text": ranked})
+        if reranker:
+            try:
+                results = _rerank_candidates(
+                    {"text": q.strip()}, results, images, reranker
+                )
+            except RerankerProviderError as exc:
+                raise HTTPException(502, f"Reranker 调用失败：{exc}") from exc
         return results[offset:offset + limit]
 
     if mode in ("semantic", "hybrid"):
@@ -861,10 +964,16 @@ def search(
             raise HTTPException(409, "当前 Embedding 模型配置与索引不一致，请重新构建语义索引")
         if index["is_stale"] or index["indexed_count"] != images.count_rows():
             raise HTTPException(409, "数据集内容已变化或索引不完整，请先重建语义索引")
+        query_image = None
         try:
             if file:
                 raw, _, _ = decode(file)
-                query_vector = provider.embed_images([_embedding_image(raw)])[0]
+                normalized, mime_type = _embedding_image(raw)
+                query_image = {
+                    "image": "data:" + mime_type + ";base64,"
+                    + base64.b64encode(normalized).decode("ascii")
+                }
+                query_vector = provider.embed_images([(normalized, mime_type)])[0]
             else:
                 query_vector = provider.embed_text(q.strip())
         except (EmbeddingProviderError, ValueError) as exc:
@@ -887,10 +996,18 @@ def search(
                 "semantic_score": round(1.0 / (1.0 + max(distance, 0.0)), 6),
             })
         if mode == "semantic":
-            return [
+            results = [
                 item | {"retrieval_mode": "semantic", "retrieval_sources": ["vector"]}
-                for item in vector_ranked[offset:offset + limit]
+                for item in vector_ranked
             ]
+            if reranker:
+                try:
+                    results = _rerank_candidates(
+                        query_image or {"text": q.strip()}, results, images, reranker
+                    )
+                except RerankerProviderError as exc:
+                    raise HTTPException(502, f"Reranker 调用失败：{exc}") from exc
+            return results[offset:offset + limit]
 
         lexical_query = images.search(
             q.strip(), query_type="fts",
@@ -911,6 +1028,13 @@ def search(
             "vector": vector_ranked,
             "full_text": lexical_ranked,
         })
+        if reranker:
+            try:
+                fused = _rerank_candidates(
+                    {"text": q.strip()}, fused, images, reranker
+                )
+            except RerankerProviderError as exc:
+                raise HTTPException(502, f"Reranker 调用失败：{exc}") from exc
         return fused[offset:offset + limit]
 
     reference_vector = decode(file)[2] if file else None

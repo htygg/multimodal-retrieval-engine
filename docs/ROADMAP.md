@@ -106,7 +106,21 @@
 - [ ] 大规模 FTS 异步构建、增量维护和性能压测
 - [ ] Query 标注集及 Vector / BM25 / Hybrid 基线对比
 
-**边界**：当前 FTS 构建为同步操作；keyword/hybrid 仅支持文本 Query。RRF 固定 k=60，尚未实现可配置权重和 Reranker。检索评测提供指标计算函数，尚未提供标注工作台。
+## 当前开发切片（P1.2.4：Reranker 精排）
+
+- [x] Reranker Provider SPI 与 HTTP JSON Gateway Adapter
+- [x] Qwen3-VL-Reranker 2B 默认模型标识与推理服务配置
+- [x] 文本 Query + 图片候选（缩略图、文件名、场景、标签、Caption）
+- [x] 图片 Query + 图片候选的语义模式精排
+- [x] Keyword / Semantic / Hybrid 三种召回模式支持显式精排
+- [x] 候选精排上限、分数校验、排名解释
+- [x] 精排开关与 UI 分数展示
+- [x] Gateway Bearer Token 配置
+- [ ] 真实 Qwen3-VL-Reranker 推理服务联调
+- [ ] Vector / BM25 / Hybrid + Reranker 质量与时延对比
+- [ ] 异步批处理、缓存、限流、熔断和降级策略
+
+**边界**：当前是通用 HTTP JSON Gateway Contract，需模型网关实现协议适配；FastAPI 不直接加载 GPU 模型。精排同步执行，默认关闭，候选上限默认 50。视频、音频、文档重排尚未覆盖。
 
 ## 三、阶段 P1：数据资产产品化
 
